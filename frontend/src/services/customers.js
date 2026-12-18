@@ -1,48 +1,55 @@
-// src/services/customers.js
-import { db, uid } from './store';
+import { api } from '../lib/api';
+
+const normalize = (c) => c ? {
+  ...c,
+  phone: c.phoneNumber ?? c.phone ?? '',
+  type: c.profileType === 'oneTime' ? 'one-time'
+       : c.profileType === 'permanent' ? 'permanent'
+       : (c.type ?? 'permanent'),
+  creditLimit: c.creditLimit ?? null,
+  creditScore: c.creditScore ?? c.score ?? null,
+} : null;
 
 export const customersService = {
-  list: async () => [...db.customers],
-  get: async (id) => db.customers.find((c) => c.id === id) || null,
-  create: async ({ name, phone = '', permanent = true, creditLimit = null }) => {
-    const customer = {
-      id: uid('cust'),
-      name: name.trim() || 'Unnamed customer',
-      phone,
-      type: permanent ? 'permanent' : 'one-time',
-      createdAt: new Date().toISOString().slice(0, 10),
+  list: async (search) => {
+    const { data } = await api.get('/customers', search ? { params: { search } } : undefined);
+    const items = Array.isArray(data) ? data : (data?.items || []);
+    return items.map(normalize);
+  },
+  get: async (id) => normalize((await api.get(`/customers/${id}`)).data),
+  create: async ({ name, phone, permanent = true, creditLimit = null, notes = null }) => {
+    const { data } = await api.post('/customers', {
+      name,
+      phoneNumber: phone || null,
+      notes,
+      profileType: permanent ? 'permanent' : 'oneTime',
       creditLimit: permanent ? creditLimit : null,
-      creditScore: null,
-      scoreHistory: [],
-      limitHistory: permanent
-        ? [{ date: new Date().toISOString().slice(0, 10), limit: creditLimit || 0, note: 'Initial limit' }]
-        : [],
-    };
-    db.customers.push(customer);
-    return customer;
+    });
+    return normalize(data);
   },
-  convertToPermanent: async (id, { creditLimit = 100000 } = {}) => {
-    const customer = db.customers.find((c) => c.id === id);
-    if (!customer) throw new Error('Customer not found');
-    if (customer.type === 'permanent') return customer;
-    customer.type = 'permanent';
-    customer.creditLimit = creditLimit;
-    customer.limitHistory = [{
-      date: new Date().toISOString().slice(0, 10),
-      limit: creditLimit,
-      note: 'Converted from one-time customer',
-    }];
-    customer.scoreHistory = [];
-    return customer;
+  update: async (id, payload) => {
+    const { data } = await api.put(`/customers/${id}`, {
+      name: payload.name,
+      phoneNumber: payload.phone ?? payload.phoneNumber ?? null,
+      notes: payload.notes ?? null,
+    });
+    return normalize(data);
   },
-  updateCreditLimit: async (id, newLimit, note = 'Manual adjustment') => {
-    const customer = db.customers.find((c) => c.id === id);
-    if (!customer) throw new Error('Customer not found');
-    customer.creditLimit = newLimit;
-    customer.limitHistory = [
-      ...(customer.limitHistory || []),
-      { date: new Date().toISOString().slice(0, 10), limit: newLimit, note },
-    ];
-    return customer;
+  convertToPermanent: async (id) => normalize((await api.post(`/customers/${id}/convert`)).data),
+  transactions: async (id, params = {}) => {
+    const { data } = await api.get(`/customers/${id}/transactions`, { params });
+    return { items: Array.isArray(data) ? data : (data?.items || []), totalCount: data?.totalCount ?? 0 };
+  },
+  creditScore: async (id) => (await api.get(`/customers/${id}/credit-score`)).data,
+  recalculateScore: async (id) => (await api.post(`/customers/${id}/credit-score/recalculate`)).data,
+  scoreHistory: async (id) => {
+    const { data } = await api.get(`/customers/${id}/credit-score/history`);
+    return Array.isArray(data) ? data : (data?.items || []);
+  },
+  updateCreditLimit: async (id, { creditLimit, note = null }) =>
+    normalize((await api.put(`/customers/${id}/credit-limit`, { creditLimit, note })).data),
+  creditLimitHistory: async (id) => {
+    const { data } = await api.get(`/customers/${id}/credit-limit/history`);
+    return Array.isArray(data) ? data : (data?.items || []);
   },
 };

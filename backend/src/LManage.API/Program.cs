@@ -65,11 +65,11 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 
 var app = builder.Build();
 app.UseExceptionHandler();
-if (app.Environment.IsDevelopment())
-{
+// if (app.Environment.IsDevelopment())
+// {
     app.UseSwagger();
     app.UseSwaggerUI();
-}
+// }
 if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
