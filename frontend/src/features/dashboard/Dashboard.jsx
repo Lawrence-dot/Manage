@@ -19,7 +19,7 @@ import { transactionsService } from '../../services/transactions';
 import { creditManagementService } from '../../services/creditManagement';
 import { paymentsService } from '../../services/payments';
 import { formatNaira, daysUntil } from '../../lib/utils';
-import { AiChatWidget } from './components/AIChatWidget';
+import { AiChatWidget } from "./components/AiChatWidget";
 
 export function Dashboard() {
   const [range, setRange] = useState(initDateRange());
