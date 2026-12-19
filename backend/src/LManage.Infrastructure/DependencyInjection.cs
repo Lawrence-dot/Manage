@@ -1,12 +1,12 @@
 using LManage.Application.Abstractions;
 using LManage.Infrastructure.Auth;
 using LManage.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using LManage.Infrastructure.AI;
 using LManage.Application.Features.AiAdvisor.Providers;
 using LManage.Application.Features.AiAdvisor.Tools;
 using LManage.Infrastructure.AI;
@@ -33,6 +33,8 @@ public static class DependencyInjection
 
         services.AddScoped<IAppDbContext>(
             provider => provider.GetRequiredService<LManageDbContext>());
+
+        services.AddDataProtection().SetApplicationName("LManage");
 
         services.AddHttpContextAccessor();
 
@@ -83,6 +85,10 @@ public static class DependencyInjection
         services.AddScoped<
             IAiAdvisorToolDataSource,
             EfAiAdvisorToolDataSource>();
+
+        services.AddScoped<
+            ICounterpartySelectionTokenService,
+            DataProtectionCounterpartySelectionTokenService>();
 
         return services;
     }

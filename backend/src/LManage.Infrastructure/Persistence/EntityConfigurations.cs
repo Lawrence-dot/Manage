@@ -28,6 +28,9 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         builder.Property(x => x.ProfileType).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.CreditLimit).HasPrecision(18, 2);
         builder.HasIndex(x => new { x.BusinessId, x.Name });
+        builder.HasIndex(x => new { x.BusinessId, x.PhoneNumber })
+            .IsUnique()
+            .HasFilter("[PhoneNumber] IS NOT NULL");
         builder.HasOne(x => x.Business).WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -2,6 +2,7 @@
 using System.Linq.Expressions;
 using LManage.Application.Abstractions;
 using LManage.Application.Features.AiAdvisor.Tools;
+using LManage.Domain.Entities;
 using LManage.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -156,8 +157,8 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
             })
             .Select(g => new
             {
-                CustomerId = g.Key.CustomerId,
                 CustomerName = g.Key.CounterpartyName,
+                CustomerPhoneNumber = g.Select(x => x.CounterpartyPhoneNumber).FirstOrDefault(),
                 OutstandingBalance = g.Sum(x => x.Outstanding),
                 OutstandingDebtCount = g.Count(),
                 OldestDebtDate = g.Min(x => x.TransactionDateUtc)
@@ -199,9 +200,9 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
             .Take(take)
             .Select(x => new
             {
-                x.DebtId,
                 x.Direction,
                 CounterpartyName = x.CounterpartyName,
+                CounterpartyPhoneNumber = x.CounterpartyPhoneNumber,
                 OriginalAmount = x.Amount,
                 x.TotalAdjustments,
                 x.TotalPayments,
@@ -227,6 +228,7 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
     public async Task<object?> GetCustomerDebtDetailsAsync(
         Guid businessId,
         string customerName,
+        string? phoneNumber,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(customerName))
@@ -235,23 +237,29 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
                 "Customer name is required.");
         }
 
-        var normalizedName = customerName.Trim().ToLower();
+        var customerMatches = await FindCustomersByNameAsync(
+            businessId,
+            customerName,
+            phoneNumber,
+            cancellationToken);
 
-        var customer = await _context.Customers
-            .AsNoTracking()
-            .Where(x => x.BusinessId == businessId)
-            .FirstOrDefaultAsync(
-                x => x.Name.ToLower() == normalizedName,
-                cancellationToken);
+        if (customerMatches.Count == 0)
+        {
+            return new { Found = false, Message = "No matching customer was found." };
+        }
 
-        if (customer is null)
+        if (customerMatches.Count > 1)
         {
             return new
             {
                 Found = false,
-                Message = "No matching customer was found."
+                RequiresDisambiguation = true,
+                Message = "More than one customer has this name. Ask the user to select the correct phone number.",
+                Matches = customerMatches.Select(x => new { x.Name, x.PhoneNumber }).ToList()
             };
         }
+
+        var customer = customerMatches[0];
 
         var debts = await GetDebtBalancesAsync(
             businessId,
@@ -278,8 +286,6 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
             .OrderByDescending(x => x.PaidAtUtc)
             .Select(x => new
             {
-                x.Id,
-                x.DebtTransactionId,
                 x.Amount,
                 x.PaidAtUtc,
                 x.Reference,
@@ -290,7 +296,6 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
         var debtDetails = customerDebts
             .Select(x => new
             {
-                x.DebtId,
                 x.Amount,
                 x.TotalAdjustments,
                 x.TotalPayments,
@@ -306,7 +311,6 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
 
             Customer = new
             {
-                customer.Id,
                 customer.Name,
                 customer.PhoneNumber,
                 customer.CreditLimit
@@ -322,6 +326,213 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
         };
     }
 
+    public async Task<object?> GetCustomerCreditProfileAsync(
+        Guid businessId,
+        string customerName,
+        string? phoneNumber,
+        CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(customerName))
+            {
+                throw new ArgumentException("Customer name is required.");
+            }
+
+            var customerMatches = await FindCustomersByNameAsync(
+                businessId,
+                customerName,
+                phoneNumber,
+                cancellationToken);
+
+            if (customerMatches.Count == 0)
+            {
+                return new { Found = false, Message = "No matching customer was found." };
+            }
+
+            if (customerMatches.Count > 1)
+            {
+                return new
+                {
+                    Found = false,
+                    RequiresDisambiguation = true,
+                    Message = "More than one customer has this name. Ask the user to select the correct phone number.",
+                    Matches = customerMatches.Select(x => new { x.Name, x.PhoneNumber }).ToList()
+                };
+            }
+
+            var customer = customerMatches[0];
+
+            var allDebts = await GetDebtBalancesAsync(
+                businessId,
+                cancellationToken);
+
+            var customerDebts = allDebts
+                .Where(x =>
+                    x.CustomerId == customer.Id &&
+                    x.Direction == DebtDirection.Receivable)
+                .ToList();
+
+            var debtIds = customerDebts
+                .Select(x => x.DebtId)
+                .ToList();
+
+            var payments = await _context.Payments
+                .AsNoTracking()
+                .Where(x =>
+                    x.BusinessId == businessId &&
+                    debtIds.Contains(x.DebtTransactionId) &&
+                    !x.IsReversed &&
+                    x.DebtTransaction != null &&
+                    !x.DebtTransaction.IsReversed)
+                .Select(x => new
+                {
+                    x.DebtTransactionId,
+                    x.Amount,
+                    x.PaidAtUtc
+                })
+                .ToListAsync(cancellationToken);
+
+            var paymentsByDebt = payments
+                .GroupBy(x => x.DebtTransactionId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderBy(x => x.PaidAtUtc).ToList());
+
+            var now = DateTime.UtcNow;
+
+            var fullyRepaid = customerDebts
+                .Where(x =>
+                    x.Outstanding <= 0m &&
+                    x.TotalPayments > 0m)
+                .ToList();
+
+            var partiallyPaid = customerDebts
+                .Where(x =>
+                    x.Outstanding > 0m &&
+                    x.TotalPayments > 0m)
+                .ToList();
+
+            var unpaid = customerDebts
+                .Where(x =>
+                    x.Outstanding > 0m &&
+                    x.TotalPayments <= 0m)
+                .ToList();
+
+            var overdue = customerDebts
+                .Where(x =>
+                    x.Outstanding > 0m &&
+                    x.DueDateUtc.HasValue &&
+                    x.DueDateUtc.Value < now)
+                .ToList();
+
+            var paidOnTime = 0;
+            var paidLate = 0;
+
+            foreach (var debt in fullyRepaid)
+            {
+                if (!debt.DueDateUtc.HasValue)
+                    continue;
+
+                if (!paymentsByDebt.TryGetValue(debt.DebtId, out var debtPayments))
+                    continue;
+
+                var lastPaymentDate = debtPayments.Max(x => x.PaidAtUtc);
+
+                if (lastPaymentDate <= debt.DueDateUtc.Value)
+                {
+                    paidOnTime++;
+                }
+                else
+                {
+                    paidLate++;
+                }
+            }
+
+            var repaymentCoverage = customerDebts.Sum(x =>
+                Math.Max(0m, x.Amount + x.TotalAdjustments));
+
+            var totalPayments = customerDebts.Sum(x => x.TotalPayments);
+
+            var repaymentRate = repaymentCoverage > 0m
+                ? Math.Min(100m, totalPayments / repaymentCoverage * 100m)
+                : 0m;
+
+            var debtHistory = customerDebts
+                .OrderByDescending(x => x.TransactionDateUtc)
+                .Select(x =>
+                {
+                    var debtPayments = paymentsByDebt.GetValueOrDefault(x.DebtId) ?? [];
+
+                    var status = x.Outstanding <= 0m
+                        ? "Paid"
+                        : x.DueDateUtc.HasValue && x.DueDateUtc.Value < now
+                            ? "Overdue"
+                            : x.TotalPayments > 0m
+                                ? "PartiallyPaid"
+                                : "Unpaid";
+
+                    return new
+                    {
+                        OriginalAmount = x.Amount,
+                        x.TotalAdjustments,
+                        AmountPaid = x.TotalPayments,
+                        x.Outstanding,
+                        x.TransactionDateUtc,
+                        x.DueDateUtc,
+                        Status = status,
+                        PaymentCount = debtPayments.Count,
+                        LastPaymentDateUtc = debtPayments
+                            .Select(p => (DateTime?)p.PaidAtUtc)
+                            .Max()
+                    };
+                })
+                .ToList();
+
+            return new
+            {
+                Found = true,
+
+                Customer = new
+                {
+                    customer.Name,
+                    customer.PhoneNumber,
+                    customer.CreditLimit
+                },
+
+                CreditSummary = new
+                {
+                    TotalCreditTransactions = customerDebts.Count,
+                    TotalCreditIssued = customerDebts.Sum(x =>
+                        Math.Max(0m, x.Amount + x.TotalAdjustments)),
+                    TotalPayments = totalPayments,
+                    OutstandingBalance = customerDebts.Sum(x => x.Outstanding),
+                    RepaymentRate = Math.Round(repaymentRate, 2)
+                },
+
+                RepaymentBehaviour = new
+                {
+                    FullyRepaidTransactions = fullyRepaid.Count,
+                    PartiallyPaidTransactions = partiallyPaid.Count,
+                    UnpaidTransactions = unpaid.Count,
+                    OverdueTransactions = overdue.Count,
+                    PaidOnTimeTransactions = paidOnTime,
+                    PaidLateTransactions = paidLate,
+                    TotalPaymentRecords = payments.Count
+                },
+
+                DebtHistory = debtHistory,
+
+                AssessmentGuidance = new
+                {
+                    Message = "Assess repayment behaviour using recorded transactions only.",
+                    Limitations = new[]
+                    {
+                        "A repayment history does not guarantee future repayment.",
+                        "Transactions without due dates cannot be assessed for timeliness.",
+                        "An outstanding balance does not automatically mean a customer is unreliable."
+                    }
+                }
+            };
+        }
     // =========================================================
     // 5. CASH FLOW SUMMARY
     // =========================================================
@@ -447,6 +658,45 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
         };
     }
 
+    
+
+    private async Task<List<Customer>> FindCustomersByNameAsync(
+        Guid businessId,
+        string customerName,
+        string? phoneNumber,
+        CancellationToken cancellationToken)
+    {
+        var normalizedName = customerName.Trim().ToLower();
+
+        var matches = await _context.Customers
+            .AsNoTracking()
+            .Where(x => x.BusinessId == businessId && x.Name.ToLower() == normalizedName)
+            .ToListAsync(cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(phoneNumber))
+            return matches;
+
+        var normalizedPhone = NormalizePhoneNumber(phoneNumber);
+        return matches
+            .Where(x => !string.IsNullOrWhiteSpace(x.PhoneNumber) &&
+                string.Equals(NormalizePhoneNumber(x.PhoneNumber), normalizedPhone, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    private static string? NormalizePhoneNumber(string value)
+    {
+        var compact = new string(value.Where(c => !char.IsWhiteSpace(c) && c != '-' && c != '(' && c != ')' && c != '.').ToArray());
+        if (compact.StartsWith("00", StringComparison.Ordinal))
+            compact = "+" + compact[2..];
+        if (compact.StartsWith('0') && compact.Length == 11 && compact.All(char.IsDigit))
+            return "+234" + compact[1..];
+        if (compact.StartsWith("234", StringComparison.Ordinal) && compact.Length == 13)
+            return "+" + compact;
+        if (compact.Length == 10 && compact.All(char.IsDigit))
+            return "+234" + compact;
+        return compact.StartsWith('+') ? compact : null;
+    }
+
     // =========================================================
     // SHARED DEBT BALANCE CALCULATION
     // =========================================================
@@ -469,6 +719,9 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
                 CounterpartyName = x.Customer != null
                     ? x.Customer.Name
                     : x.CounterpartyNameSnapshot,
+                CounterpartyPhoneNumber = x.Customer != null
+                    ? x.Customer.PhoneNumber
+                    : null,
 
                 Amount = x.Amount,
                 TransactionDateUtc = x.TransactionDateUtc,
@@ -597,6 +850,7 @@ public sealed class EfAiAdvisorToolDataSource : IAiAdvisorToolDataSource
         public DebtDirection Direction { get; set; }
 
         public string CounterpartyName { get; set; } = string.Empty;
+        public string? CounterpartyPhoneNumber { get; set; }
 
         public decimal Amount { get; set; }
 

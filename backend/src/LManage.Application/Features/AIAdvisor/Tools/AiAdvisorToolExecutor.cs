@@ -11,8 +11,11 @@ namespace LManage.Application.Features.AiAdvisor.Tools;
 public sealed class AiAdvisorToolExecutor(
     IAiAdvisorToolDataSource dataSource,
     IAppDbContext db,
-    IAiTransactionDraftService draftService)
+    IAiTransactionDraftService draftService,
+    ICurrentBusiness currentBusiness,
+    ICounterpartySelectionTokenService selectionTokens)
 {
+    private static readonly TimeSpan SelectionTokenLifetime = TimeSpan.FromMinutes(5);
     public IReadOnlyList<JsonObject> GetToolDefinitions()
     {
         return
@@ -60,8 +63,33 @@ public sealed class AiAdvisorToolExecutor(
                     ["customerName"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["description"] = "The customer's name to search for."
-                    }
+                        ["description"] = "The customer's exact name."
+                    },
+                    ["phoneNumber"] = OptionalStringSchema(
+                        "Optional phone number used to distinguish customers with the same name.")
+                },
+                ["customerName"]),
+
+            CreateTool(
+                "get_customer_credit_profile",
+                """
+                Assess an existing customer's historical repayment behaviour and credit profile.
+                Returns their total credit, total repaid, outstanding balance, repayment rate,
+                fully repaid debts, partially paid debts, unpaid debts, overdue debts,
+                and available repayment timing information.
+                Use this when the user asks whether a customer is credible, trustworthy,
+                reliable, or has a good repayment history.
+                Never guarantee future repayment or invent a credit score.
+                """,
+                new JsonObject
+                {
+                    ["customerName"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["description"] = "The customer's exact name."
+                    },
+                    ["phoneNumber"] = OptionalStringSchema(
+                        "Optional phone number used to distinguish customers with the same name.")
                 },
                 ["customerName"]),
 
@@ -78,26 +106,26 @@ public sealed class AiAdvisorToolExecutor(
 
             CreateTool(
                 "find_customer",
-                "Search for existing customers belonging to this business. Use this before preparing a customer credit transaction. Never invent customer IDs.",
+                "Search existing customers by name or phone number. Returns display names, phone numbers and short-lived protected selection tokens. Never expose or invent database IDs. Use the token internally when preparing a credit draft.",
                 new JsonObject
                 {
                     ["searchTerm"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["description"] = "Customer name or part of the customer's name."
+                        ["description"] = "Customer name or full/partial phone number."
                     }
                 },
                 ["searchTerm"]),
 
             CreateTool(
                 "find_supplier",
-                "Search for existing suppliers belonging to this business. Use this before preparing a supplier credit transaction. Never invent supplier IDs.",
+                "Search existing suppliers by name or phone number. Returns display names, phone numbers and short-lived protected selection tokens. Use the token internally when preparing a credit draft. Never expose database IDs.",
                 new JsonObject
                 {
                     ["searchTerm"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["description"] = "Supplier name or part of the supplier's name."
+                        ["description"] = "Supplier name or full/partial phone number."
                     }
                 },
                 ["searchTerm"]),
@@ -106,9 +134,9 @@ public sealed class AiAdvisorToolExecutor(
                 "prepare_credit_batch",
                 """
                 Prepare one or more credit transactions for user confirmation.
-                Customer credit uses Receivable and requires customerId.
-                Supplier credit uses Payable and requires supplierId.
-                Use IDs returned by find_customer or find_supplier.
+                Customer credit uses Receivable and requires customerSelectionToken.
+                Supplier credit uses Payable and requires supplierSelectionToken.
+                Use only unexpired tokens returned by the matching lookup tool. Never pass or invent database IDs.
                 Each transaction requires direction, amount and description.
                 Do not claim transactions have been recorded. This only creates
                 a pending draft. The user must confirm separately.
@@ -136,10 +164,10 @@ public sealed class AiAdvisorToolExecutor(
                                     },
                                     ["description"] = "Receivable for customer credit; Payable for supplier credit."
                                 },
-                                ["customerId"] = OptionalGuidSchema(
-                                    "Existing customer ID. Required for Receivable transactions."),
-                                ["supplierId"] = OptionalGuidSchema(
-                                    "Existing supplier ID. Required for Payable transactions."),
+                                ["customerSelectionToken"] = OptionalStringSchema(
+                                    "Short-lived token returned by find_customer. Required for Receivable transactions."),
+                                ["supplierSelectionToken"] = OptionalStringSchema(
+                                    "Short-lived token returned by find_supplier. Required for Payable transactions."),
                                 ["amount"] = new JsonObject
                                 {
                                     ["type"] = "number",
@@ -207,6 +235,11 @@ public sealed class AiAdvisorToolExecutor(
                 cancellationToken),
 
             "get_customer_debt_details" => await ExecuteCustomerDebtDetailsAsync(
+                arguments,
+                businessId,
+                cancellationToken),
+
+            "get_customer_credit_profile" => await ExecuteCustomerCreditProfileAsync(
                 arguments,
                 businessId,
                 cancellationToken),
@@ -288,16 +321,32 @@ public sealed class AiAdvisorToolExecutor(
         Guid businessId,
         CancellationToken cancellationToken)
     {
-        ValidateArguments(arguments, "customerName");
+        ValidateArguments(arguments, "customerName", "phoneNumber");
 
-        var customerName = ReadRequiredString(
-            arguments,
-            "customerName",
-            100);
+        var customerName = ReadRequiredString(arguments, "customerName", 100);
+        var phoneNumber = ReadNullableString(arguments, "phoneNumber");
 
         return await dataSource.GetCustomerDebtDetailsAsync(
             businessId,
             customerName,
+            phoneNumber,
+            cancellationToken);
+    }
+
+    private async Task<object?> ExecuteCustomerCreditProfileAsync(
+        JsonObject arguments,
+        Guid businessId,
+        CancellationToken cancellationToken)
+    {
+        ValidateArguments(arguments, "customerName", "phoneNumber");
+
+        var customerName = ReadRequiredString(arguments, "customerName", 100);
+        var phoneNumber = ReadNullableString(arguments, "phoneNumber");
+
+        return await dataSource.GetCustomerCreditProfileAsync(
+            businessId,
+            customerName,
+            phoneNumber,
             cancellationToken);
     }
 
@@ -327,36 +376,41 @@ public sealed class AiAdvisorToolExecutor(
     {
         ValidateArguments(arguments, "searchTerm");
 
-        var searchTerm = ReadRequiredString(
-            arguments,
-            "searchTerm",
-            100);
+        var searchTerm = ReadRequiredString(arguments, "searchTerm", 100);
+        var phoneSearch = NormalizePhoneSearch(searchTerm);
 
         var customers = await db.Customers
             .AsNoTracking()
-            .Where(x =>
-                x.BusinessId == businessId &&
-                x.Name.Contains(searchTerm))
+            .Where(x => x.BusinessId == businessId &&
+                (x.Name.Contains(searchTerm) ||
+                 (phoneSearch != null && x.PhoneNumber != null && x.PhoneNumber.Contains(phoneSearch))))
             .OrderBy(x => x.Name)
+            .ThenBy(x => x.PhoneNumber)
             .Take(10)
-            .Select(x => new
-            {
-                id = x.Id,
-                name = x.Name,
-                phoneNumber = x.PhoneNumber
-            })
+            .Select(x => new { x.Id, x.Name, x.PhoneNumber })
             .ToListAsync(cancellationToken);
+
+        var matches = customers.Select(x => new
+        {
+            name = x.Name,
+            phoneNumber = x.PhoneNumber,
+            canUseForCredit = !string.IsNullOrWhiteSpace(x.PhoneNumber),
+            selectionToken = string.IsNullOrWhiteSpace(x.PhoneNumber)
+                ? null
+                : CreateSelectionToken("customer", x.Id, businessId)
+        }).ToList();
 
         return new
         {
             success = true,
-            count = customers.Count,
-            matches = customers,
-            instruction = customers.Count switch
+            count = matches.Count,
+            matches,
+            instruction = matches.Count switch
             {
                 0 => "No matching customer was found. Ask the user to clarify or register the customer first.",
-                1 => "One matching customer was found. Use this customer's ID when preparing the transaction.",
-                _ => "Multiple matching customers were found. Ask the user to identify the correct customer before preparing the transaction."
+                1 when !matches[0].canUseForCredit => "The customer exists but has no phone number. Ask the user to update the customer profile with a phone number before recording credit.",
+                1 => "One matching customer was found. Confirm the displayed name and phone number with the user, then use its selection token internally.",
+                _ => "Multiple matches were found. Ask the user to choose using the displayed phone number. If a match has no phone number, it cannot be used for AI credit recording until updated. Search again using the selected phone number before preparing the draft."
             }
         };
     }
@@ -368,36 +422,37 @@ public sealed class AiAdvisorToolExecutor(
     {
         ValidateArguments(arguments, "searchTerm");
 
-        var searchTerm = ReadRequiredString(
-            arguments,
-            "searchTerm",
-            100);
+        var searchTerm = ReadRequiredString(arguments, "searchTerm", 100);
+        var phoneSearch = NormalizePhoneSearch(searchTerm);
 
         var suppliers = await db.Suppliers
             .AsNoTracking()
-            .Where(x =>
-                x.BusinessId == businessId &&
-                x.Name.Contains(searchTerm))
+            .Where(x => x.BusinessId == businessId &&
+                (x.Name.Contains(searchTerm) ||
+                 (phoneSearch != null && x.PhoneNumber != null && x.PhoneNumber.Contains(phoneSearch))))
             .OrderBy(x => x.Name)
+            .ThenBy(x => x.PhoneNumber)
             .Take(10)
-            .Select(x => new
-            {
-                id = x.Id,
-                name = x.Name,
-                phoneNumber = x.PhoneNumber
-            })
+            .Select(x => new { x.Id, x.Name, x.PhoneNumber })
             .ToListAsync(cancellationToken);
+
+        var matches = suppliers.Select(x => new
+        {
+            name = x.Name,
+            phoneNumber = x.PhoneNumber,
+            selectionToken = CreateSelectionToken("supplier", x.Id, businessId)
+        }).ToList();
 
         return new
         {
             success = true,
-            count = suppliers.Count,
-            matches = suppliers,
-            instruction = suppliers.Count switch
+            count = matches.Count,
+            matches,
+            instruction = matches.Count switch
             {
                 0 => "No matching supplier was found. Ask the user to clarify or register the supplier first.",
-                1 => "One matching supplier was found. Use this supplier's ID when preparing the transaction.",
-                _ => "Multiple matching suppliers were found. Ask the user to identify the correct supplier before preparing the transaction."
+                1 => "One matching supplier was found. Confirm the displayed name with the user, then use its selection token internally.",
+                _ => "Multiple matching suppliers were found. Ask the user to identify the correct supplier, preferably by phone number, then search again before preparing the draft."
             }
         };
     }
@@ -441,8 +496,8 @@ public sealed class AiAdvisorToolExecutor(
             ValidateArguments(
                 item,
                 "direction",
-                "customerId",
-                "supplierId",
+                "customerSelectionToken",
+                "supplierSelectionToken",
                 "amount",
                 "description",
                 "transactionDate",
@@ -463,9 +518,15 @@ public sealed class AiAdvisorToolExecutor(
                     "Invalid transaction direction. Use Receivable or Payable.");
             }
 
-            var customerId = ReadNullableGuid(item, "customerId");
-            var supplierId = ReadNullableGuid(item, "supplierId");
+            var customerToken = ReadNullableString(item, "customerSelectionToken");
+            var supplierToken = ReadNullableString(item, "supplierSelectionToken");
+        Guid? customerId = customerToken is null
+            ? null
+            : ResolveSelectionToken(customerToken, "customer", businessId);
 
+        Guid? supplierId = supplierToken is null
+            ? null
+    : ResolveSelectionToken(supplierToken, "supplier", businessId);
             var amount = ReadAmount(item);
 
             var description = ReadRequiredString(
@@ -549,7 +610,7 @@ public sealed class AiAdvisorToolExecutor(
         };
     }
 
-    private static JsonObject OptionalGuidSchema(string description)
+    private static JsonObject OptionalStringSchema(string description)
     {
         return new JsonObject
         {
@@ -558,9 +619,63 @@ public sealed class AiAdvisorToolExecutor(
                 JsonValue.Create("string"),
                 JsonValue.Create("null")
             },
-            ["format"] = "uuid",
             ["description"] = description
         };
+    }
+
+    private string CreateSelectionToken(string entityType, Guid entityId, Guid businessId)
+    {
+        return selectionTokens.Create(
+            entityType,
+            entityId,
+            businessId,
+            currentBusiness.UserId,
+            SelectionTokenLifetime);
+    }
+
+    private Guid ResolveSelectionToken(string token, string expectedType, Guid businessId)
+    {
+        if (!selectionTokens.TryResolve(
+                token,
+                expectedType,
+                businessId,
+                currentBusiness.UserId,
+                out var entityId))
+        {
+            throw new ArgumentException(
+                "The customer or supplier selection has expired or could not be verified. Search again.");
+        }
+
+        return entityId;
+    }
+
+    private static string? NormalizePhoneSearch(string value)
+    {
+        var digits = new string(value.Where(char.IsDigit).ToArray());
+        if (digits.Length < 4)
+            return null;
+
+        if (digits.StartsWith("234", StringComparison.Ordinal) && digits.Length >= 13)
+            digits = digits[3..];
+        else if (digits.StartsWith('0'))
+            digits = digits[1..];
+
+        return digits.Length >= 4 ? digits : null;
+    }
+
+    private static string? ReadNullableString(JsonObject arguments, string propertyName)
+    {
+        if (!arguments.TryGetPropertyValue(propertyName, out var node) || node is null)
+            return null;
+
+        if (node is not JsonValue valueNode ||
+            !valueNode.TryGetValue<string>(out var value) ||
+            string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException($"'{propertyName}' must be a non-empty string or null.");
+        }
+
+        return value.Trim();
     }
 
     private static void ValidateArguments(
@@ -629,28 +744,6 @@ public sealed class AiAdvisorToolExecutor(
                 date.Value.ToDateTime(TimeOnly.MinValue),
                 DateTimeKind.Utc)
             : null;
-    }
-
-    private static Guid? ReadNullableGuid(
-        JsonObject arguments,
-        string propertyName)
-    {
-        if (!arguments.TryGetPropertyValue(propertyName, out var node) ||
-            node is null)
-        {
-            return null;
-        }
-
-        if (node is not JsonValue valueNode ||
-            !valueNode.TryGetValue<string>(out var value) ||
-            !Guid.TryParse(value, out var id) ||
-            id == Guid.Empty)
-        {
-            throw new ArgumentException(
-                $"'{propertyName}' must be a valid GUID or null.");
-        }
-
-        return id;
     }
 
     private static decimal ReadAmount(JsonObject arguments)

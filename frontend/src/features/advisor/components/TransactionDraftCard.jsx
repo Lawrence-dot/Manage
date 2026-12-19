@@ -15,17 +15,11 @@ const STATUS_TONES = {
   Expired: 'bg-danger/10 text-danger border-danger/30',
 };
 
-/** Classify a draft transaction row as receivable or payable. */
 function classifyTransaction(t) {
   if (!t || typeof t !== 'object') return 'unknown';
   const raw = (
-    t.type ??
-    t.direction ??
-    t.kind ??
-    t.transactionType ??
-    ''
+    t.type ?? t.direction ?? t.kind ?? t.transactionType ?? ''
   ).toString().toLowerCase();
-
   if (raw.includes('customer') || raw.includes('receivable') || raw.includes('receipt')) {
     return 'receivable';
   }
@@ -40,36 +34,12 @@ function pickField(obj, ...keys) {
   return null;
 }
 
-function getAmount(t) {
-  return Number(
-    pickField(t, 'amount', 'totalAmount', 'value') ?? 0
-  ) || 0;
-}
-
-function getCounterpartyName(t) {
-  return (
-    pickField(
-      t,
-      'counterpartyName',
-      'customerName',
-      'supplierName',
-      'name',
-      'partyName'
-    ) ?? 'Unnamed party'
-  );
-}
-
-function getDate(t) {
-  return pickField(t, 'transactionDateUtc', 'transactionDate', 'date');
-}
-
-function getDueDate(t) {
-  return pickField(t, 'dueDateUtc', 'dueDate');
-}
-
-function getDescription(t) {
-  return pickField(t, 'description', 'note', 'notes', 'details') ?? '';
-}
+const getAmount = (t) => Number(pickField(t, 'amount', 'totalAmount', 'value') ?? 0) || 0;
+const getCounterpartyName = (t) =>
+  pickField(t, 'counterpartyName', 'customerName', 'supplierName', 'name', 'partyName') ?? 'Unnamed party';
+const getDate = (t) => pickField(t, 'transactionDateUtc', 'transactionDate', 'date');
+const getDueDate = (t) => pickField(t, 'dueDateUtc', 'dueDate');
+const getDescription = (t) => pickField(t, 'description', 'note', 'notes', 'details') ?? '';
 
 export function TransactionDraftCard({
   draft,
@@ -87,7 +57,9 @@ export function TransactionDraftCard({
   const isCancelled = status === 'Cancelled';
   const isExpired = status === 'Expired';
 
-  const transactions = Array.isArray(draft?.transactions) ? draft.transactions : [];
+  const transactions = Array.isArray(draft?.transactions)
+    ? draft.transactions
+    : (Array.isArray(draft?.items) ? draft.items : []);
 
   const receivables = transactions.filter((t) => classifyTransaction(t) === 'receivable');
   const payables = transactions.filter((t) => classifyTransaction(t) === 'payable');
@@ -98,7 +70,6 @@ export function TransactionDraftCard({
   const cardPad = compact ? 'p-3' : 'p-4';
   const rowPad = compact ? 'py-2' : 'py-2.5';
 
-  // When confirmed, prefer created transaction details if the API included them
   const createdTxns =
     draft?.createdTransactions ??
     draft?.recordedTransactions ??
@@ -109,7 +80,7 @@ export function TransactionDraftCard({
     <div
       className={cn(
         'rounded-lg border bg-white overflow-hidden',
-        isExpired ? 'border-danger/40' : 'border-line'
+        isExpired ? 'border-danger/40' : isPending ? 'border-warning/40' : 'border-line'
       )}
     >
       {/* Header */}
@@ -125,9 +96,7 @@ export function TransactionDraftCard({
                   : 'Transaction draft'}
           </span>
           {transactions.length > 1 && (
-            <span className="text-xs text-muted">
-              · {transactions.length} items
-            </span>
+            <span className="text-xs text-muted">· {transactions.length} items</span>
           )}
         </div>
         <span
@@ -143,12 +112,11 @@ export function TransactionDraftCard({
       </div>
 
       {/* Transactions */}
-      <div className={cn('divide-y divide-line', isCancelled || isExpired ? 'opacity-60' : '')}>
+      <div className={cn('divide-y divide-line', (isCancelled || isExpired) ? 'opacity-60' : '')}>
         {transactions.map((t, i) => {
           const kind = classifyTransaction(t);
           const isReceivable = kind === 'receivable';
           const isPayable = kind === 'payable';
-
           const Icon = isPayable ? ArrowUpRight : ArrowDownRight;
           const iconTone = isPayable
             ? 'bg-warning/10 text-warning'
@@ -175,9 +143,7 @@ export function TransactionDraftCard({
               </span>
               <div className="flex-1 min-w-0">
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-sm text-ink font-medium truncate">
-                    {name}
-                  </p>
+                  <p className="text-sm text-ink font-medium truncate">{name}</p>
                   <span className="text-sm tabular font-medium text-ink shrink-0">
                     {formatNaira(amount)}
                   </span>
@@ -220,9 +186,7 @@ export function TransactionDraftCard({
               <span className="text-muted">
                 Customer credit (owes you){receivables.length > 1 && ` · ${receivables.length} items`}
               </span>
-              <span className="tabular text-ink font-medium">
-                {formatNaira(receivableTotal)}
-              </span>
+              <span className="tabular text-ink font-medium">{formatNaira(receivableTotal)}</span>
             </div>
           )}
           {payables.length > 0 && (
@@ -230,15 +194,13 @@ export function TransactionDraftCard({
               <span className="text-muted">
                 Supplier credit (you owe){payables.length > 1 && ` · ${payables.length} items`}
               </span>
-              <span className="tabular text-ink font-medium">
-                {formatNaira(payableTotal)}
-              </span>
+              <span className="tabular text-ink font-medium">{formatNaira(payableTotal)}</span>
             </div>
           )}
         </div>
       )}
 
-      {/* Confirmed: show created transaction references if returned */}
+      {/* Confirmed: created transactions */}
       {isConfirmed && Array.isArray(createdTxns) && createdTxns.length > 0 && (
         <div className="border-t border-line bg-success/5 px-4 py-2.5">
           <p className="text-xs text-success font-medium mb-1 flex items-center gap-1">
@@ -255,24 +217,23 @@ export function TransactionDraftCard({
         </div>
       )}
 
-      {/* Actions */}
+      {/* Actions — only for PendingConfirmation */}
       {isPending && (
-        <div className="border-t border-line px-4 py-3 space-y-2">
+        <div className="border-t border-line bg-warning/5 px-4 py-3 space-y-3">
           {(confirmError || cancelError) && (
             <p className="text-xs text-danger" role="alert">
               {confirmError?.status === 409
                 ? 'This draft can no longer be confirmed — it may have expired.'
-                : confirmError?.message ||
-                  cancelError?.message ||
+                : confirmError?.message || cancelError?.message ||
                   'Could not complete the action. Please try again.'}
             </p>
           )}
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
             <button
               type="button"
               onClick={onCancel}
               disabled={isConfirming || isCancelling}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-sm text-muted hover:text-ink hover:bg-surface transition-colors disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-12 px-4 rounded-md text-sm text-muted hover:text-ink hover:bg-white border border-line transition-colors disabled:opacity-50"
             >
               {isCancelling
                 ? <Loader2 size={14} className="animate-spin" />
@@ -283,14 +244,18 @@ export function TransactionDraftCard({
               type="button"
               onClick={onConfirm}
               disabled={isConfirming || isCancelling}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-sm bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 h-11 sm:h-12 px-5 rounded-md text-base font-medium bg-accent text-white hover:bg-accent-hover transition-colors disabled:opacity-50 shadow-sm sm:min-w-[190px]"
             >
               {isConfirming
-                ? <Loader2 size={14} className="animate-spin" />
-                : <Check size={14} />}
+                ? <Loader2 size={16} className="animate-spin" />
+                : <Check size={16} strokeWidth={2.5} />}
               {isConfirming ? 'Recording…' : 'Confirm and record'}
             </button>
           </div>
+          <p className="text-xs text-muted text-center">
+            Nothing is recorded until you click <strong className="text-ink">Confirm and record</strong>.
+            Typing “proceed” in the chat will not record the transaction.
+          </p>
         </div>
       )}
     </div>

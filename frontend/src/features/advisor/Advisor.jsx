@@ -1,7 +1,8 @@
 // src/features/advisor/Advisor.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, Send, MessageSquareText, ThumbsUp, ThumbsDown, Loader2,
+  Plus, Send, MessageSquareText, ThumbsUp, ThumbsDown, Loader2, AlertTriangle,
 } from 'lucide-react';
 import { Button, LoadingState } from '../../components/ui';
 import { aiAdvisorService } from '../../services/aiAdvisor';
@@ -18,6 +19,19 @@ const SUGGESTIONS = [
   'Give me a summary of my business finances.',
 ];
 
+/** Detects language that claims a record was created. */
+function claimsConfirmation(text) {
+  if (!text) return false;
+  if (text.includes('✅')) return true;
+  return /\b(confirmed and recorded|has been recorded|successfully recorded|now added|was recorded|transaction was recorded)\b/i.test(text);
+}
+
+/** A bare confirmation word, possibly with trailing punctuation. */
+function looksLikeConfirmationWord(text) {
+  const trimmed = (text || '').trim().replace(/[.!?]+$/, '');
+  return /^(proceed|yes|confirm|confirm it|record|record it|do it|go ahead|ok|okay|sure)$/i.test(trimmed);
+}
+
 export function Advisor() {
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
@@ -30,6 +44,7 @@ export function Advisor() {
   const [feedbackGiven, setFeedbackGiven] = useState(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -93,10 +108,48 @@ export function Advisor() {
     }
   };
 
+  /** Does this conversation currently have a draft awaiting confirmation? */
+  const hasPendingDraft = () =>
+    messages.some((m) => {
+      if (m.role !== 'assistant') return false;
+      const info = extractDraft(m);
+      if (!info) return false;
+      const cached = queryClient.getQueryData(['ai-draft', info.draftId]);
+      const status =
+        cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
+      return status === 'PendingConfirmation';
+    });
+
   const handleSend = async (text) => {
     const message = (text ?? input).trim();
     if (!message || isSending) return;
     setError('');
+
+    // Intercept "proceed"/"yes"/"confirm" typed as text when a draft is
+    // pending. The LLM otherwise hallucinates "confirmed and recorded"
+    // without a call to POST /drafts/{id}/confirm.
+    if (looksLikeConfirmationWord(message) && hasPendingDraft()) {
+      setMessages((curr) => [
+        ...curr,
+        {
+          id: `local-user-${Date.now()}`,
+          role: 'user',
+          content: message,
+          createdAtUtc: new Date().toISOString(),
+        },
+        {
+          id: `local-notice-${Date.now()}`,
+          role: 'assistant',
+          content:
+            'To record the transaction, click **Confirm and record** on the draft card above. Typing "proceed" in the chat does not create records.',
+          provider: 'system',
+          createdAtUtc: new Date().toISOString(),
+        },
+      ]);
+      setInput('');
+      return;
+    }
+
     setIsSending(true);
     try {
       const response = await aiAdvisorService.sendMessage(message, activeConversationId);
@@ -131,7 +184,7 @@ export function Advisor() {
 
   return (
     <div className="-mx-4 sm:-mx-8 -my-6 h-[calc(100vh-4rem)] lg:h-screen flex bg-paper">
-      {/* Sidebar */}
+      {/* Sidebar — conversation history */}
       <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-white flex-col shrink-0">
         <div className="p-3 border-b border-line">
           <Button onClick={handleNewChat} className="w-full">
@@ -178,17 +231,27 @@ export function Advisor() {
       <div className="flex-1 flex flex-col min-w-0">
         <header className="border-b border-line bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0" aria-hidden>
+            <span
+              className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0"
+              aria-hidden
+            >
               <MessageSquareText size={16} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
-              <h1 className="font-display text-lg text-ink leading-tight">AI Debt Advisor</h1>
+              <h1 className="font-display text-lg text-ink leading-tight">
+                AI Debt Advisor
+              </h1>
               <p className="text-xs text-muted truncate">
                 Answers grounded in your recorded transactions
               </p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={handleNewChat} className="md:hidden shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleNewChat}
+            className="md:hidden shrink-0"
+          >
             <Plus size={14} /> New
           </Button>
         </header>
@@ -205,6 +268,10 @@ export function Advisor() {
               {messages.map((m, i) => {
                 const draftInfo =
                   m.role === 'assistant' ? extractDraft(m) : null;
+                const isHallucination =
+                  m.role === 'assistant' &&
+                  !draftInfo &&
+                  claimsConfirmation(m.content);
                 return (
                   <div key={m.id ?? i}>
                     <MessageBubble message={m} />
@@ -213,6 +280,17 @@ export function Advisor() {
                         draftId={draftInfo.draftId}
                         initialDraft={draftInfo.draft}
                       />
+                    )}
+                    {isHallucination && (
+                      <div className="mt-2 ml-9 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-ink">
+                        <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+                        <span>
+                          <strong>This looks like a confirmation claim.</strong>{' '}
+                          If you did not click <strong>Confirm and record</strong> on a
+                          draft card, no transaction was actually created. Scroll up to
+                          check for any pending drafts.
+                        </span>
+                      </div>
                     )}
                   </div>
                 );
@@ -229,7 +307,10 @@ export function Advisor() {
             </>
           )}
           {error && (
-            <div role="alert" className="rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
+            <div
+              role="alert"
+              className="rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger"
+            >
               {error}
             </div>
           )}
@@ -273,10 +354,15 @@ function EmptyState({ onAsk }) {
   return (
     <div className="max-w-2xl mx-auto py-6">
       <div className="text-center mb-8">
-        <div className="mx-auto h-14 w-14 rounded-full bg-accent/10 text-accent flex items-center justify-center" aria-hidden>
+        <div
+          className="mx-auto h-14 w-14 rounded-full bg-accent/10 text-accent flex items-center justify-center"
+          aria-hidden
+        >
           <MessageSquareText size={24} strokeWidth={1.5} />
         </div>
-        <h2 className="mt-4 font-display text-2xl text-ink">Ask about your money</h2>
+        <h2 className="mt-4 font-display text-2xl text-ink">
+          Ask about your money
+        </h2>
         <p className="mt-2 text-muted text-sm measure mx-auto">
           Ask questions about your customers, suppliers, and cash. Or tell
           the advisor to record a credit sale — you'll be able to review
@@ -297,13 +383,15 @@ function EmptyState({ onAsk }) {
       </div>
       <p className="mt-8 text-center text-xs text-muted">
         The advisor can answer questions and prepare transaction drafts.
-        Nothing is recorded until you confirm.
+        Nothing is recorded until you click{' '}
+        <strong className="text-ink">Confirm and record</strong> on a draft card.
       </p>
     </div>
   );
 }
 
 function MessageBubble({ message }) {
+  const isSystem = message.provider === 'system';
   if (message.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -315,17 +403,34 @@ function MessageBubble({ message }) {
   }
   return (
     <div className="flex items-start gap-2">
-      <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0 mt-0.5" aria-hidden>
-        <MessageSquareText size={14} strokeWidth={1.75} />
+      <div
+        className={cn(
+          'h-7 w-7 rounded-full flex items-center justify-center shrink-0 mt-0.5',
+          isSystem
+            ? 'bg-warning/10 text-warning'
+            : 'bg-accent/10 text-accent'
+        )}
+        aria-hidden
+      >
+        {isSystem
+          ? <AlertTriangle size={14} strokeWidth={1.75} />
+          : <MessageSquareText size={14} strokeWidth={1.75} />}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="bg-surface rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words">
+        <div
+          className={cn(
+            'rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words',
+            isSystem ? 'bg-warning/5 border border-warning/30' : 'bg-surface'
+          )}
+        >
           {message.content}
         </div>
-        {message.createdAtUtc && (
+        {message.createdAtUtc && !isSystem && (
           <p className="text-xs text-muted mt-1 px-1">
             {formatDate(message.createdAtUtc)}
-            {message.provider && <span className="text-muted/70"> · {message.provider}</span>}
+            {message.provider && (
+              <span className="text-muted/70"> · {message.provider}</span>
+            )}
           </p>
         )}
       </div>
@@ -336,13 +441,22 @@ function MessageBubble({ message }) {
 function TypingIndicator() {
   return (
     <div className="flex items-center gap-2 text-muted text-sm">
-      <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center" aria-hidden>
+      <div
+        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center"
+        aria-hidden
+      >
         <MessageSquareText size={14} strokeWidth={1.75} />
       </div>
       <div className="flex items-center gap-1" aria-label="Thinking">
         <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" />
-        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '150ms' }} />
-        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '300ms' }} />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
+          style={{ animationDelay: '150ms' }}
+        />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
+          style={{ animationDelay: '300ms' }}
+        />
       </div>
     </div>
   );

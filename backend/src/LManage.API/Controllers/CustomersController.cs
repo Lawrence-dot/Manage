@@ -93,12 +93,16 @@ public sealed class CustomersController(IAppDbContext db, ICurrentBusiness curre
             return BadRequest(new { message = "Unsupported customer profile type." });
         if (request.ProfileType == ProfileType.OneTime && request.CreditLimit.HasValue)
             return BadRequest(new { message = "One-time customers cannot have a credit limit. Convert the profile to permanent first." });
+        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, out var normalizedPhone))
+            return BadRequest(new { message = "Enter a valid phone number. Nigerian numbers such as 08012345678 are accepted and stored in international format." });
+        if (await db.Customers.AnyAsync(x => x.BusinessId == current.BusinessId && x.PhoneNumber == normalizedPhone, ct))
+            return Conflict(new { message = "A customer with this phone number already exists in your business." });
 
         var customer = new Customer
         {
             BusinessId = current.BusinessId,
             Name = request.Name.Trim(),
-            PhoneNumber = request.PhoneNumber?.Trim(),
+            PhoneNumber = normalizedPhone,
             Notes = request.Notes?.Trim(),
             ProfileType = request.ProfileType,
             CreditLimit = request.CreditLimit
@@ -112,7 +116,15 @@ public sealed class CustomersController(IAppDbContext db, ICurrentBusiness curre
                 NewLimit = customer.CreditLimit, Reason = "Initial credit limit at profile creation.", ChangedByUserId = current.UserId
             });
         }
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsPhoneNumberUniqueViolation(ex))
+        {
+            return Conflict(new { message = "A customer with this phone number already exists in your business." });
+        }
+
         return CreatedAtAction(nameof(GetById), new { id = customer.Id }, ToResponse(customer));
     }
 
@@ -123,12 +135,24 @@ public sealed class CustomersController(IAppDbContext db, ICurrentBusiness curre
             .Include(x => x.DebtTransactions).ThenInclude(x => x.Payments)
             .Include(x => x.DebtTransactions).ThenInclude(x => x.Adjustments).SingleOrDefaultAsync(ct);
         if (customer is null) return NotFound();
+        if (!PhoneNumberNormalizer.TryNormalize(request.PhoneNumber, out var normalizedPhone))
+            return BadRequest(new { message = "Enter a valid phone number. Nigerian numbers such as 08012345678 are accepted and stored in international format." });
+        if (await db.Customers.AnyAsync(x => x.BusinessId == current.BusinessId && x.Id != id && x.PhoneNumber == normalizedPhone, ct))
+            return Conflict(new { message = "A customer with this phone number already exists in your business." });
 
         customer.Name = request.Name.Trim();
-        customer.PhoneNumber = request.PhoneNumber?.Trim();
+        customer.PhoneNumber = normalizedPhone;
         customer.Notes = request.Notes?.Trim();
         customer.UpdatedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsPhoneNumberUniqueViolation(ex))
+        {
+            return Conflict(new { message = "A customer with this phone number already exists in your business." });
+        }
+
         return Ok(ToResponse(customer));
     }
 
@@ -143,6 +167,13 @@ public sealed class CustomersController(IAppDbContext db, ICurrentBusiness curre
         customer.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return Ok(ToResponse(customer));
+    }
+
+    private static bool IsPhoneNumberUniqueViolation(DbUpdateException exception)
+    {
+        return exception.InnerException?.Message.Contains(
+            "IX_Customers_BusinessId_PhoneNumber",
+            StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static TransactionHistoryItem ToHistoryItem(DebtTransaction transaction)

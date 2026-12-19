@@ -509,6 +509,10 @@ namespace LManage.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "Name");
 
+                    b.HasIndex("BusinessId", "PhoneNumber")
+                        .IsUnique()
+                        .HasFilter("[PhoneNumber] IS NOT NULL");
+
                     b.ToTable("Customers", (string)null);
                 });
 

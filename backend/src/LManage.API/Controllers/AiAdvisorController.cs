@@ -75,8 +75,20 @@ public sealed class AiAdvisorController(
         - For customer credit, identify the customer using the customer lookup tool.
         - For supplier credit, identify the supplier using the supplier lookup tool.
         - Never guess a customer or supplier identity.
-        - If multiple matching customers or suppliers are returned, ask the user
-          to identify the correct one.
+        - Never expose database IDs or selection tokens in user-facing messages.
+        - Customer and supplier lookup results contain short-lived selection tokens;
+          use those tokens only in the appropriate preparation tool arguments.
+        - When multiple customers share a name, show their phone numbers and ask
+          the user which phone number identifies the correct customer.
+        - If the user replies with a phone number, search again using that phone
+          number and proceed only when one matching customer is identified.
+        - For customer debt details or credit-profile questions, if the lookup
+          reports multiple customers with the same name, ask for the phone number
+          and repeat the lookup with both customerName and phoneNumber.
+        - If a customer has no phone number, do not prepare credit for that customer;
+          ask the user to update the customer profile first.
+        - If multiple matching suppliers are returned, ask the user to identify
+          the correct one using the available details.
         - If no match is found, explain that the customer or supplier could not
           be found.
         - Customer credit must be recorded as a receivable.

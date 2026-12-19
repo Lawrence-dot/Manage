@@ -47,9 +47,8 @@ public sealed record AiTransactionDraftItemResponse(
     Guid Id,
     Guid? DebtTransactionId,
     string Direction,
-    Guid? CustomerId,
-    Guid? SupplierId,
     string CounterpartyName,
+    string? CounterpartyPhoneNumber,
     decimal Amount,
     string Description,
     DateTime TransactionDateUtc,
@@ -138,7 +137,14 @@ public sealed class AiTransactionDraftService(
 
             if (request.Direction == DebtDirection.Receivable)
             {
-                counterpartyName = customers[request.CustomerId!.Value].Name;
+                var customer = customers[request.CustomerId!.Value];
+                if (string.IsNullOrWhiteSpace(customer.PhoneNumber))
+                {
+                    throw new InvalidOperationException(
+                        $"Customer '{customer.Name}' must have a phone number before credit can be recorded through the AI Advisor.");
+                }
+
+                counterpartyName = customer.Name;
             }
             else
             {
@@ -152,6 +158,8 @@ public sealed class AiTransactionDraftService(
                 CustomerId = request.CustomerId,
                 SupplierId = request.SupplierId,
                 CounterpartyNameSnapshot = counterpartyName,
+                Customer = request.CustomerId.HasValue ? customers[request.CustomerId.Value] : null,
+                Supplier = request.SupplierId.HasValue ? suppliers[request.SupplierId.Value] : null,
                 Amount = request.Amount,
                 Description = request.Description.Trim(),
                 TransactionDateUtc = ToUtc(
@@ -292,6 +300,9 @@ public sealed class AiTransactionDraftService(
     {
         return db.AiTransactionBatches
             .Include(x => x.Items)
+                .ThenInclude(x => x.Customer)
+            .Include(x => x.Items)
+                .ThenInclude(x => x.Supplier)
             .Where(x =>
                 x.BusinessId == currentBusiness.BusinessId
                 && x.UserId == currentBusiness.UserId);
@@ -367,9 +378,8 @@ public sealed class AiTransactionDraftService(
                     x.Id,
                     x.DebtTransactionId,
                     x.Direction.ToString(),
-                    x.CustomerId,
-                    x.SupplierId,
                     x.CounterpartyNameSnapshot,
+                    x.Customer?.PhoneNumber ?? x.Supplier?.PhoneNumber,
                     x.Amount,
                     x.Description,
                     x.TransactionDateUtc,
