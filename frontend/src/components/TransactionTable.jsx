@@ -1,4 +1,3 @@
-// src/components/TransactionTable.jsx
 import { Link } from 'react-router-dom';
 import { Status } from './ui';
 import { formatNaira, formatDate, relativeDue, daysUntil } from '../lib/utils';

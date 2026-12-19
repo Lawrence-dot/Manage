@@ -1,4 +1,3 @@
-// src/features/dashboard/components/CashFlowChart.jsx
 import {
   BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from 'recharts';

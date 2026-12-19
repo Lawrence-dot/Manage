@@ -1,4 +1,3 @@
-// src/features/dashboard/components/ActivitySection.jsx
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { ActivityCard } from './ActivityCard';
 import { COLORS } from '../dashboardHelpers';

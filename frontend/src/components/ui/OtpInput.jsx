@@ -1,4 +1,3 @@
-// src/components/ui/OtpInput.jsx
 import { useRef, useEffect } from 'react';
 import { cn } from '../../lib/utils';
 

@@ -1,4 +1,3 @@
-// src/components/ui/Button.jsx
 import { cn } from '../../lib/utils';
 
 export function Button({ variant = 'primary', size = 'md', className, ...props }) {

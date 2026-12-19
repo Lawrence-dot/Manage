@@ -1,4 +1,3 @@
-// src/features/debts/Debts.jsx
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader, LoadingState } from '../../components/ui';

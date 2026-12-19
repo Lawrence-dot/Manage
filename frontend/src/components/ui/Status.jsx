@@ -1,4 +1,3 @@
-// src/components/ui/Status.jsx
 import { cn } from '../../lib/utils';
 
 const styles = {

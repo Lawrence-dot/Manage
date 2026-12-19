@@ -1,4 +1,3 @@
-// src/features/dashboard/components/PaymentsDonut.jsx
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { NairaTooltip } from './NairaTooltip';
 import { formatNaira } from '../../../lib/utils';

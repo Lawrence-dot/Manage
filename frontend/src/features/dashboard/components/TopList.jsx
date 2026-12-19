@@ -1,4 +1,3 @@
-// src/features/dashboard/components/TopList.jsx
 import { Link } from 'react-router-dom';
 import { formatNaira } from '../../../lib/utils';
 

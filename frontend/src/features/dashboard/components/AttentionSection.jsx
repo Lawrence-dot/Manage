@@ -1,4 +1,3 @@
-// src/features/dashboard/components/AttentionSection.jsx
 import { Link } from 'react-router-dom';
 import { ArrowDownRight } from 'lucide-react';
 import { AttentionRow } from './AttentionRow';

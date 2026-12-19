@@ -1,4 +1,3 @@
-// src/components/Logo.jsx
 export function Logo({ variant = 'full', className = '' }) {
   if (variant === 'icon') {
     return (

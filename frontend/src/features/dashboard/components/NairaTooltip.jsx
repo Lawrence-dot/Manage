@@ -1,4 +1,3 @@
-// src/features/dashboard/components/NairaTooltip.jsx
 import { formatNaira } from '../../../lib/utils';
 
 export function NairaTooltip({ active, payload, label }) {

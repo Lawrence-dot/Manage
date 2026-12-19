@@ -1,4 +1,3 @@
-// src/services/store.js
 import {
   customers as initialCustomers,
   suppliers as initialSuppliers,

@@ -1,4 +1,3 @@
-// src/data/mock.js
 import { offsetDate } from '../lib/utils';
 
 export const customers = [

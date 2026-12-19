@@ -1,4 +1,3 @@
-// src/components/charts/ChartContainer.jsx
 import { ResponsiveContainer } from 'recharts';
 import { LoadingState, ErrorState } from '../ui';
 

@@ -1,4 +1,3 @@
-// src/components/ui/Modal.jsx
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';

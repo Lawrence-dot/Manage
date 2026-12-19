@@ -1,4 +1,3 @@
-// src/features/dashboard/components/AttentionRow.jsx
 import { formatNaira, daysUntil, cn } from '../../../lib/utils';
 
 export function AttentionRow({ item, tone }) {

@@ -1,4 +1,3 @@
-// src/features/landing/HeroPreview.jsx
 import { motion } from 'framer-motion';
 import { TrendingUp } from 'lucide-react';
 import { AnimatedCounter } from '../../components/ui';

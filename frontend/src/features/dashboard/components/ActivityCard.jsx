@@ -1,4 +1,3 @@
-// src/features/dashboard/components/ActivityCard.jsx
 import { formatNaira } from '../../../lib/utils';
 
 export function ActivityCard({ label, value, count, color, icon: Icon }) {

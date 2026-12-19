@@ -1,4 +1,3 @@
-// src/features/dashboard/dashboardHelpers.js
 
 export const COLORS = {
   mint: '#21D19F',

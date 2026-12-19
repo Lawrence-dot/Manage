@@ -1,4 +1,3 @@
-// src/components/ui/Field.jsx
 import { cn } from '../../lib/utils';
 
 export function Field({ label, hint, error, id, required, children }) {

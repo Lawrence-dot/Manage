@@ -1,4 +1,3 @@
-// src/components/ui/ConfirmDialog.jsx
 import { Modal } from './Modal';
 import { Button } from './Button';
 

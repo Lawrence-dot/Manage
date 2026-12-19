@@ -1,4 +1,3 @@
-// src/components/ui/index.jsx
 export { Button } from './Button';
 export { Field, Input, Textarea, Select } from './Field';
 export { Modal } from './Modal';

@@ -1,4 +1,3 @@
-// src/features/advisor/Advisor.jsx
 import { useState, useRef, useEffect } from 'react';
 import { Send, MessageSquareText } from 'lucide-react';
 import { PageHeader, Button } from '../../components/ui';
