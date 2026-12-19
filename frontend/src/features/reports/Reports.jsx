@@ -49,7 +49,7 @@ export function Reports() {
   const [tab, setTab] = useState('cash-flow');
   const [range, setRange] = useState(ALL_TIME);
 
-  const params = { fromUtc: range.from || undefined, toUtc: range.to || undefined, pageSize: 200 };
+  const params = { fromUtc: range.from || undefined, toUtc: range.to || undefined, pageSize: 100 };
   const period = periodLabel(range);
   const isFiltered = Boolean(range.from || range.to);
 
