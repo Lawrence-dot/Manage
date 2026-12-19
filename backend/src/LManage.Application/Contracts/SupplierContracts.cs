@@ -47,12 +47,13 @@ public sealed record SupplierListItem(
     string Name,
     string? PhoneNumber,
     ProfileType ProfileType,
+    DateTime CreatedAtUtc,
     decimal CurrentOutstanding,
     decimal CreditReceivedInPeriod,
     decimal PaidInPeriod,
     int ActivityCountInPeriod,
     DateTime? LastActivityAtUtc);
-
+    
 public sealed record SupplierListSummary(
     decimal TotalCurrentOutstanding,
     decimal TotalCreditReceivedInPeriod,

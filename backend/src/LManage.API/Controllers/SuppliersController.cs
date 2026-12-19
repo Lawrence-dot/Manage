@@ -144,16 +144,18 @@ public sealed class SuppliersController(
                         .Append(x.TransactionDateUtc))
                 .Max();
 
-            return new SupplierListItem(
-                supplier.Id,
-                supplier.Name,
-                supplier.PhoneNumber,
-                supplier.ProfileType,
-                currentOutstanding,
-                creditReceivedInPeriod,
-                paidInPeriod,
-                activityCount,
-                lastActivityAtUtc);
+        return new SupplierListItem(
+            supplier.Id,
+            supplier.Name,
+            supplier.PhoneNumber,
+            supplier.ProfileType,
+            supplier.CreatedAtUtc,
+            currentOutstanding,
+            creditReceivedInPeriod,
+            paidInPeriod,
+            activityCount,
+            lastActivityAtUtc);
+        
         }).ToList();
 
         if (onlyWithActivity && hasDateFilter)

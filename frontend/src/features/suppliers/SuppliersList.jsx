@@ -6,14 +6,14 @@ import { Plus, Truck } from 'lucide-react';
 import { PageHeader, Button, LoadingState, EmptyState, SearchInput, StatCard } from '../../components/ui';
 import { DateRangeFilter, periodLabel } from '../dashboard/DateRangeFilter';
 import { suppliersService } from '../../services/suppliers';
-import { formatNaira, cn } from '../../lib/utils';
+import { formatNaira, formatDate, cn } from '../../lib/utils';
 import { TransactionModal } from '../transactions/TransactionModal';
 
 const ALL_TIME = { preset: 'all-time', customFrom: '', customTo: '', from: null, to: null };
 
 export function SuppliersList() {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all'); // all | permanent | one-time
+  const [filter, setFilter] = useState('all');
   const [range, setRange] = useState(ALL_TIME);
   const [open, setOpen] = useState(false);
 
@@ -145,11 +145,12 @@ export function SuppliersList() {
       ) : (
         <div className="rounded-lg border border-line bg-paper overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[600px]">
+            <table className="w-full text-sm min-w-[680px]">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wider text-muted bg-surface border-b border-line">
                   <th className="py-3 px-5 font-medium">Supplier</th>
                   <th className="py-3 px-5 font-medium">Type</th>
+                  <th className="py-3 px-5 font-medium">Created</th>
                   <th className="py-3 px-5 font-medium text-right">Outstanding</th>
                   <th className="py-3 px-5 font-medium text-right">
                     Credit received{isFiltered && <span className="text-muted/70 normal-case"> · {period}</span>}
@@ -169,6 +170,9 @@ export function SuppliersList() {
                       {s.phone && <p className="text-xs text-muted">{s.phone}</p>}
                     </td>
                     <td className="py-3 px-5 text-muted capitalize">{s.type}</td>
+                    <td className="py-3 px-5 text-xs text-muted whitespace-nowrap">
+                      {s.createdAt ? formatDate(s.createdAt) : '—'}
+                    </td>
                     <td className="py-3 px-5 text-right tabular font-medium">
                       {formatNaira(s.currentOutstanding ?? 0)}
                     </td>

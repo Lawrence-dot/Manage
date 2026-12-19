@@ -13,31 +13,15 @@ import { TransactionModal } from '../transactions/TransactionModal';
 
 const ALL_TIME = { preset: 'all-time', customFrom: '', customTo: '', from: null, to: null };
 
-/**
- * Date filter behaviour:
- *  - "All time" (default): no filtering. Outstanding = current balance,
- *    Total credit / Total paid = all-time figures.
- *  - Any other preset or custom range: only customers with activity in the
- *    range are shown. Outstanding stays as the current balance (semantically
- *    it cannot be period-scoped); Credit given and Paid become period-scoped.
- *
- * The Customers API may or may not yet support the new params
- * (fromUtc, toUtc, profileType, onlyWithActivityInPeriod) and response
- * fields (currentOutstanding, creditGivenInPeriod, paidInPeriod). This
- * component detects which shape the backend returned and either uses the
- * computed values directly or falls back to aggregating client-side.
- */
 export function CustomersList() {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all'); // all | permanent | one-time
+  const [filter, setFilter] = useState('all');
   const [range, setRange] = useState(ALL_TIME);
   const [open, setOpen] = useState(false);
 
   const isFiltered = Boolean(range.from || range.to);
   const profileTypeParam =
     filter === 'all' ? undefined : filter === 'one-time' ? 'oneTime' : 'permanent';
-
-  /* --- Customer query (sends all new params; ignored if backend doesn't support) --- */
 
   const customersQ = useQuery({
     queryKey: ['customers', { search, profileTypeParam, from: range.from, to: range.to, isFiltered }],
@@ -56,8 +40,6 @@ export function CustomersList() {
   const hasBackendAggregates =
     items.length > 0 && items[0].currentOutstanding !== undefined;
 
-  /* --- Fallback queries (only when backend didn't aggregate) --- */
-
   const needsFallback = !customersQ.isLoading && !hasBackendAggregates;
 
   const txnsQ = useQuery({
@@ -72,8 +54,6 @@ export function CustomersList() {
     enabled: needsFallback && isFiltered,
   });
 
-  /* --- Date range helper --- */
-
   const inRange = (dateStr) => {
     if (!dateStr) return false;
     const t = new Date(dateStr).getTime();
@@ -83,12 +63,9 @@ export function CustomersList() {
     return true;
   };
 
-  /* --- Build display rows --- */
-
   const rows = useMemo(() => {
     if (items.length === 0) return [];
 
-    // Path 1 — backend returned aggregates. Use them directly.
     if (hasBackendAggregates) {
       return items.map((c) => ({
         ...c,
@@ -98,7 +75,6 @@ export function CustomersList() {
       }));
     }
 
-    // Path 2 — fallback: aggregate client-side from transactions + payments.
     const txns = txnsQ.data || [];
     const payments = paymentsQ.data || [];
 
@@ -116,7 +92,6 @@ export function CustomersList() {
 
       txnToCustomer[t.id] = t.customerId;
 
-      // Outstanding is always the current balance — never period-scoped.
       agg.currentOutstanding += Math.max(0, t.remaining ?? 0);
 
       const dateInRange = !isFiltered || (t.date && inRange(t.date));
@@ -126,13 +101,11 @@ export function CustomersList() {
       }
 
       if (!isFiltered) {
-        // No filter — totalPaid is the sum of per-transaction paidAmount (all-time)
         agg.paid += t.paidAmount ?? 0;
       }
     });
 
     if (isFiltered) {
-      // Period-scoped paid comes from individual payment records
       payments.forEach((p) => {
         const custId = txnToCustomer[p.transactionId];
         if (!custId) return;
@@ -161,8 +134,6 @@ export function CustomersList() {
 
     return out;
   }, [items, hasBackendAggregates, txnsQ.data, paymentsQ.data, isFiltered, range]);
-
-  /* --- Shared handlers --- */
 
   const clearAllFilters = () => {
     setSearch('');
@@ -213,7 +184,6 @@ export function CustomersList() {
         </div>
       </div>
 
-      {/* Period indicator */}
       {isFiltered && (
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <span>
@@ -230,7 +200,6 @@ export function CustomersList() {
         </div>
       )}
 
-      {/* Table or empty state */}
       {isLoading ? (
         <LoadingState />
       ) : rows.length === 0 ? (
@@ -255,11 +224,12 @@ export function CustomersList() {
       ) : (
         <div className="rounded-lg border border-line bg-paper overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[640px]">
+            <table className="w-full text-sm min-w-[720px]">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wider text-muted bg-surface border-b border-line">
                   <th className="py-3 px-5 font-medium">Customer</th>
                   <th className="py-3 px-5 font-medium">Type</th>
+                  <th className="py-3 px-5 font-medium">Created</th>
                   <th
                     className="py-3 px-5 font-medium text-right"
                     title="Current balance owed — not period-scoped"
@@ -299,6 +269,9 @@ export function CustomersList() {
                       )}
                     </td>
                     <td className="py-3 px-5 text-muted capitalize">{c.type}</td>
+                    <td className="py-3 px-5 text-xs text-muted whitespace-nowrap">
+                      {c.createdAt ? formatDate(c.createdAt) : '—'}
+                    </td>
                     <td className="py-3 px-5 text-right tabular font-medium">
                       {formatNaira(c.outstanding)}
                     </td>
