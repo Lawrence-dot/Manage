@@ -29,17 +29,6 @@ export function PublicLayout() {
             <Logo variant="full" className="h-7 w-auto" />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8" aria-label="Primary">
-            {links.map((l) => (
-              <a
-                key={l.href}
-                href={l.href}
-                className="text-sm text-muted hover:text-ink transition-colors"
-              >
-                {l.label}
-              </a>
-            ))}
-          </nav>
 
           <div className="hidden md:flex items-center gap-2">
             {isAuthenticated ? (
