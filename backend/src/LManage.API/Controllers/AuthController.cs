@@ -1,3 +1,4 @@
+
 using LManage.Application.Abstractions;
 using LManage.Application.Contracts;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +10,8 @@ namespace LManage.API.Controllers;
 [Route("api/auth")]
 public sealed class AuthController(
     IAuthService authService,
-    IConfiguration configuration) : ControllerBase
+    IConfiguration configuration,
+    IWebHostEnvironment environment) : ControllerBase
 {
     // STEP 1: Request email verification code.
 
@@ -94,7 +96,7 @@ public sealed class AuthController(
         return Ok(result.Tokens.Response);
     }
 
-    // EXISTING LOGIN ENDPOINT.
+    // LOGIN.
 
     [AllowAnonymous]
     [HttpPost("login")]
@@ -119,22 +121,32 @@ public sealed class AuthController(
         return Ok(result.Tokens.Response);
     }
 
-    // EXISTING REFRESH ENDPOINT.
+    // REFRESH ACCESS TOKEN AND ROTATE REFRESH TOKEN.
 
     [AllowAnonymous]
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh(
         CancellationToken cancellationToken)
     {
+        var refreshToken = Request.Cookies[CookieName];
+
+        if (string.IsNullOrWhiteSpace(refreshToken))
+        {
+            DeleteRefreshCookie();
+
+            return Unauthorized(new
+            {
+                message = "A refresh session is required."
+            });
+        }
+
         var result = await authService.RefreshAsync(
-            Request.Cookies[CookieName],
+            refreshToken,
             cancellationToken);
 
         if (!result.Succeeded || result.Tokens is null)
         {
-            Response.Cookies.Delete(
-                CookieName,
-                CookieOptionsForRefresh());
+            DeleteRefreshCookie();
 
             return Unauthorized(new
             {
@@ -147,7 +159,7 @@ public sealed class AuthController(
         return Ok(result.Tokens.Response);
     }
 
-    // EXISTING LOGOUT ENDPOINT.
+    // LOGOUT AND REVOKE REFRESH TOKEN.
 
     [AllowAnonymous]
     [HttpPost("logout")]
@@ -158,9 +170,7 @@ public sealed class AuthController(
             Request.Cookies[CookieName],
             cancellationToken);
 
-        Response.Cookies.Delete(
-            CookieName,
-            CookieOptionsForRefresh());
+        DeleteRefreshCookie();
 
         return NoContent();
     }
@@ -173,12 +183,11 @@ public sealed class AuthController(
     {
         var options = CookieOptionsForRefresh();
 
-        options.MaxAge = TimeSpan.FromDays(
-            int.TryParse(
-                configuration["Jwt:RefreshTokenDays"],
-                out var days)
-                ? days
-                : 30);
+        var refreshTokenDays = configuration.GetValue<int?>(
+            "Jwt:RefreshTokenDays") ?? 30;
+
+        options.MaxAge = TimeSpan.FromDays(refreshTokenDays);
+        options.Expires = DateTimeOffset.UtcNow.AddDays(refreshTokenDays);
 
         Response.Cookies.Append(
             CookieName,
@@ -186,31 +195,43 @@ public sealed class AuthController(
             options);
     }
 
+    private void DeleteRefreshCookie()
+    {
+        Response.Cookies.Delete(
+            CookieName,
+            CookieOptionsForRefresh());
+    }
+
     private CookieOptions CookieOptionsForRefresh()
     {
         var sameSiteValue =
-            configuration["Auth:RefreshCookie:SameSite"] ?? "Lax";
+            configuration["Auth:RefreshCookie:SameSite"];
 
-        if (!Enum.TryParse<SameSiteMode>(
+        var sameSite = Enum.TryParse<SameSiteMode>(
             sameSiteValue,
             true,
-            out var sameSite))
+            out var parsedSameSite)
+                ? parsedSameSite
+                : environment.IsProduction()
+                    ? SameSiteMode.None
+                    : SameSiteMode.Lax;
+
+        var secure = configuration.GetValue<bool?>(
+            "Auth:RefreshCookie:Secure")
+            ?? environment.IsProduction();
+
+        if (sameSite == SameSiteMode.None && !secure)
         {
-            sameSite = SameSiteMode.Lax;
+            throw new InvalidOperationException(
+                "Refresh cookies with SameSite=None must have Secure=true.");
         }
 
         return new CookieOptions
         {
             HttpOnly = true,
-
-            Secure = bool.TryParse(
-                configuration["Auth:RefreshCookie:Secure"],
-                out var secure) && secure,
-
+            Secure = secure,
             SameSite = sameSite,
-
             Path = "/api/auth",
-
             IsEssential = true
         };
     }
