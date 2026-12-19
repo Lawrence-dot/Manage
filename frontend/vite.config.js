@@ -7,8 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        //target: 'https://managel.flyasp.net',  
-        target: 'http://localhost:5000/',  
+        target: 'https://managel.flyasp.net',  
         changeOrigin: true,
       },
     },

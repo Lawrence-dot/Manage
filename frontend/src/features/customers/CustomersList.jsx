@@ -16,16 +16,32 @@ export function CustomersList() {
     queryKey: ['customers-with-balance'],
     queryFn: async () => {
       const [customers, txns] = await Promise.all([
-        customersService.list(), transactionsService.listWithRepayments(),
+        customersService.list(),
+        transactionsService.listWithRepayments(),
       ]);
       return customers.map((c) => {
-        const own = txns.filter((t) => t.customerId === c.id && t.kind === 'customer-credit');
-        const outstanding = own.reduce((s, t) => s + Math.max(0, t.remaining), 0);
-        const totalCredit = own.reduce((s, t) => s + t.amount, 0);
-        return { ...c, outstanding, totalCredit, totalPaid: totalCredit - outstanding };
+        const own = txns.filter(
+          (t) => t.customerId === c.id && t.kind === 'customer-credit'
+        );
+        const computedOutstanding = own.reduce(
+          (s, t) => s + Math.max(0, t.remaining), 0
+        );
+        const computedTotalCredit = own.reduce((s, t) => s + t.amount, 0);
+        const computedTotalPaid = computedTotalCredit - computedOutstanding;
+
+        return {
+          ...c,
+          outstanding:
+            c.outstanding ?? c.totalOutstanding ?? c.outstandingAmount ?? computedOutstanding,
+          totalCredit:
+            c.totalCredit ?? c.totalCreditGiven ?? c.totalReceivable ?? computedTotalCredit,
+          totalPaid:
+            c.totalPaid ?? c.totalPaidAmount ?? c.totalRepaid ?? computedTotalPaid,
+        };
       });
     },
   });
+
   const rows = (data || []).filter((c) => {
     if (filter !== 'all' && c.type !== filter) return false;
     return c.name.toLowerCase().includes(search.toLowerCase());

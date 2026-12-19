@@ -15,16 +15,27 @@ export function SuppliersList() {
     queryKey: ['suppliers-with-balance'],
     queryFn: async () => {
       const [suppliers, txns] = await Promise.all([
-        suppliersService.list(), transactionsService.listWithRepayments(),
+        suppliersService.list(),
+        transactionsService.listWithRepayments(),
       ]);
       return suppliers.map((s) => {
-        const own = txns.filter((t) => t.supplierId === s.id && t.kind === 'supplier-credit');
-        const outstanding = own.reduce((a, t) => a + Math.max(0, t.remaining), 0);
-        const totalPurchased = own.reduce((a, t) => a + t.amount, 0);
-        return { ...s, outstanding, totalPurchased };
+        const own = txns.filter(
+          (t) => t.supplierId === s.id && t.kind === 'supplier-credit'
+        );
+        const computedOutstanding = own.reduce(
+          (a, t) => a + Math.max(0, t.remaining), 0
+        );
+        const computedTotalPurchased = own.reduce((a, t) => a + t.amount, 0);
+
+        return {
+          ...s,
+          outstanding:
+            s.outstanding ?? s.totalOutstanding ?? s.outstandingAmount ?? computedOutstanding,
+          totalPurchased:
+            s.totalPurchased ?? s.totalPurchases ?? s.totalPayable ?? computedTotalPurchased,
+        };
       });
-    },
-  });
+},  });
   const rows = (data || []).filter((s) => s.name.toLowerCase().includes(search.toLowerCase()));
   if (isLoading) return <LoadingState />;
   return (

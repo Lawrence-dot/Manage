@@ -1,4 +1,3 @@
-// src/features/customers/CustomerProfile.jsx
 import { useParams, Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -22,6 +21,25 @@ const useCustomer = (id) => useQuery({
       repaymentsService.list(),
     ]);
     if (!customer) throw new Error('Customer not found');
+
+    // Fetch the score separately if the customer record doesn't include one.
+    // Only meaningful for permanent customers with ≥3 receivable transactions;
+    // the endpoint returns 400 otherwise and we treat that as "no score yet".
+    let score = customer.creditScore ?? customer.score ?? null;
+    if (score == null && customer.type === 'permanent') {
+      try {
+        const scoreData = await customersService.creditScore(id);
+        score =
+          scoreData?.score ??
+          scoreData?.value ??
+          scoreData?.result ??
+          scoreData?.currentScore ??
+          null;
+      } catch {
+        // <3 transactions, or no score snapshot yet — leave as null.
+      }
+    }
+
     const own = txns
       .filter((t) => t.customerId === id && t.kind === 'customer-credit')
       .map((t) => ({ ...t, customerName: customer.name }));
@@ -35,9 +53,14 @@ const useCustomer = (id) => useQuery({
         ...r,
         description: own.find((t) => t.id === r.transactionId)?.description,
       }));
+
     return {
-      customer, transactions: own, repayments: history,
-      outstanding, totalCredit, totalPaid,
+      customer: { ...customer, creditScore: score },
+      transactions: own,
+      repayments: history,
+      outstanding,
+      totalCredit,
+      totalPaid,
     };
   },
 });
@@ -84,9 +107,7 @@ export function CustomerProfile() {
           <span>
             {customer.phone || 'No phone number'} ·{' '}
             <span className="capitalize">{customer.type}</span>
-            {customer.type === 'permanent' && (
-              <> · added {formatDate(customer.createdAt)}</>
-            )}
+            {customer.type === 'permanent' && <> · added {formatDate(customer.createdAt)}</>}
           </span>
         }
         actions={
@@ -108,40 +129,27 @@ export function CustomerProfile() {
           <p className="font-medium">This is a one-time customer.</p>
           <p className="text-muted mt-1">
             They have a name and history but no credit limit or score.
-            Converting preserves all {transactions.length} transaction
-            {transactions.length === 1 ? '' : 's'} and outstanding balances.
+            Converting preserves all {transactions.length} transaction{transactions.length === 1 ? '' : 's'} and outstanding balances.
           </p>
         </div>
       )}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Outstanding"
-          value={formatNaira(outstanding)}
-          tone={outstanding > 0 ? 'default' : 'success'}
-        />
+        <StatCard label="Outstanding" value={formatNaira(outstanding)} tone={outstanding > 0 ? 'default' : 'success'} />
         <StatCard label="Total credit given" value={formatNaira(totalCredit)} />
         <StatCard label="Total repaid" value={formatNaira(totalPaid)} tone="success" />
         <StatCard
           label="Credit limit"
           value={customer.creditLimit ? formatNaira(customer.creditLimit) : '—'}
-          hint={
-            creditUtilization != null
-              ? `${Math.round(creditUtilization * 100)}% used`
-              : 'Not set'
-          }
-          tone={
-            creditUtilization != null && creditUtilization > 0.8 ? 'warning' : 'default'
-          }
+          hint={creditUtilization != null ? `${Math.round(creditUtilization * 100)}% used` : 'Not set'}
+          tone={creditUtilization != null && creditUtilization > 0.8 ? 'warning' : 'default'}
         />
       </div>
 
       {customer.type === 'permanent' && customer.creditScore != null && (
         <div className="mt-6 grid md:grid-cols-2 gap-4">
           <div className="rounded-lg border border-line bg-paper p-5">
-            <p className="text-xs uppercase tracking-wider text-muted">
-              LManage credit score
-            </p>
+            <p className="text-xs uppercase tracking-wider text-muted">LManage credit score</p>
             <div className="mt-2 flex items-baseline gap-3">
               <span className="font-display text-4xl tabular text-ink">
                 {customer.creditScore}
@@ -149,31 +157,29 @@ export function CustomerProfile() {
               <span className="text-sm text-muted">/ 850</span>
             </div>
             <p className="mt-2 text-xs text-muted">
-              Private to your business. Based on {transactions.length} recorded
-              transaction{transactions.length === 1 ? '' : 's'}. Not an official
-              credit bureau score.
+              Private to your business. Based on {transactions.length} recorded transaction{transactions.length === 1 ? '' : 's'}.
+              Not an official credit bureau score.
             </p>
           </div>
           <div className="rounded-lg border border-line bg-paper p-5">
-            <p className="text-xs uppercase tracking-wider text-muted">
-              Credit utilisation
-            </p>
+            <p className="text-xs uppercase tracking-wider text-muted">Credit utilisation</p>
             <div className="mt-3 h-2 bg-surface-2 rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full ${
-                  creditUtilization > 0.8 ? 'bg-warning' : 'bg-accent'
-                }`}
+                className={`h-full rounded-full ${creditUtilization > 0.8 ? 'bg-warning' : 'bg-accent'}`}
                 style={{ width: `${Math.min(100, (creditUtilization || 0) * 100)}%` }}
               />
             </div>
             <p className="mt-2 text-sm text-muted">
               {formatNaira(outstanding)} of {formatNaira(customer.creditLimit || 0)} used.
-              {' '}Available:{' '}
-              <span className="text-ink font-medium">
-                {formatNaira(Math.max(0, (customer.creditLimit || 0) - outstanding))}
-              </span>
+              {' '}Available: <span className="text-ink font-medium">{formatNaira(Math.max(0, (customer.creditLimit || 0) - outstanding))}</span>
             </p>
           </div>
+        </div>
+      )}
+
+      {customer.type === 'permanent' && customer.creditScore == null && (
+        <div className="mt-6 rounded-md border border-line bg-surface p-4 text-sm text-muted">
+          No credit score yet — a score is issued once the customer has at least 3 receivable transactions.
         </div>
       )}
 
@@ -206,23 +212,14 @@ export function CustomerProfile() {
                           <p className="text-xs text-muted">{formatDate(t.date)}</p>
                         </td>
                         <td className="py-3 pr-4 text-right tabular">{formatNaira(t.amount)}</td>
-                        <td className="py-3 pr-4 text-right tabular text-muted">
-                          {formatNaira(t.paidAmount)}
-                        </td>
-                        <td className="py-3 pr-4 text-right tabular font-medium">
-                          {formatNaira(t.remaining)}
-                        </td>
+                        <td className="py-3 pr-4 text-right tabular text-muted">{formatNaira(t.paidAmount)}</td>
+                        <td className="py-3 pr-4 text-right tabular font-medium">{formatNaira(t.remaining)}</td>
                         <td className="py-3 pr-4 text-xs text-muted">{formatDate(t.dueDate)}</td>
                         <td className="py-3 pr-4">
-                          {t.remaining <= 0 ? (
-                            <Status tone="paid">Paid</Status>
-                          ) : overdue ? (
-                            <Status tone="overdue">{relativeDue(t.dueDate)}</Status>
-                          ) : t.paidAmount > 0 ? (
-                            <Status tone="partial">Partial</Status>
-                          ) : (
-                            <Status tone="upcoming">Open</Status>
-                          )}
+                          {t.remaining <= 0 ? <Status tone="paid">Paid</Status> :
+                           overdue ? <Status tone="overdue">{relativeDue(t.dueDate)}</Status> :
+                           t.paidAmount > 0 ? <Status tone="partial">Partial</Status> :
+                           <Status tone="upcoming">Open</Status>}
                         </td>
                         <td className="py-3 text-right">
                           {t.remaining > 0 && (
@@ -254,14 +251,9 @@ export function CustomerProfile() {
               <div key={r.id} className="p-4 flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm text-ink">{r.description}</p>
-                  <p className="text-xs text-muted">
-                    {formatDate(r.date)}
-                    {r.note ? ` · ${r.note}` : ''}
-                  </p>
+                  <p className="text-xs text-muted">{formatDate(r.date)}{r.note ? ` · ${r.note}` : ''}</p>
                 </div>
-                <span className="text-sm tabular text-success font-medium">
-                  {formatNaira(r.amount)}
-                </span>
+                <span className="text-sm tabular text-success font-medium">{formatNaira(r.amount)}</span>
               </div>
             ))}
           </div>
@@ -278,20 +270,14 @@ export function CustomerProfile() {
                   <p className="text-sm text-ink">{h.note}</p>
                   <p className="text-xs text-muted">{formatDate(h.date)}</p>
                 </div>
-                <span className="text-sm tabular text-ink font-medium">
-                  {formatNaira(h.limit)}
-                </span>
+                <span className="text-sm tabular text-ink font-medium">{formatNaira(h.limit)}</span>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      <TransactionModal
-        open={openTxn}
-        onClose={() => setOpenTxn(false)}
-        kind="customer-credit"
-      />
+      <TransactionModal open={openTxn} onClose={() => setOpenTxn(false)} kind="customer-credit" />
       <RecordPaymentModal
         open={!!payingTxn}
         onClose={() => setPayingTxn(null)}
