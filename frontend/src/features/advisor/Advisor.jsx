@@ -1,140 +1,398 @@
-import { useState, useRef, useEffect } from 'react';
-import { Send, MessageSquareText } from 'lucide-react';
-import { PageHeader, Button } from '../../components/ui';
-import { advisorService } from '../../services/advisor';
+import { useState, useEffect, useRef } from 'react';
+import {
+  Plus, Send, MessageSquareText, ThumbsUp, ThumbsDown, Loader2,
+} from 'lucide-react';
+import { Button, LoadingState } from '../../components/ui';
+import { aiAdvisorService } from '../../services/aiAdvisor';
+import { formatDate, cn } from '../../lib/utils';
 
-const SUGGESTED = [
+const SUGGESTIONS = [
+  'How much do my customers owe me?',
+  'Who are my top five debtors?',
+  'Which customer debts are overdue?',
+  'How much have I collected this month?',
   'How much do I owe my suppliers?',
-  'Which customers have overdue payments?',
-  'Who should I follow up with today?',
-  'Can I afford to buy more goods on credit?',
-  'Which customers consistently pay on time?',
-  'How much should I reserve for supplier payments?',
+  'Give me a summary of my business finances.',
 ];
 
 export function Advisor() {
-  const [messages, setMessages] = useState([
-    {
-      role: 'assistant',
-      content: 'Hello. Ask me anything about your customers, suppliers, debts or cash position.',
-      references: [], followUps: [],
-    },
-  ]);
+  const [conversations, setConversations] = useState([]);
+  const [activeConversationId, setActiveConversationId] = useState(null);
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const bottomRef = useRef(null);
+  const [isSending, setIsSending] = useState(false);
+  const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const [isLoadingList, setIsLoadingList] = useState(true);
+  const [error, setError] = useState('');
+  const [feedbackGiven, setFeedbackGiven] = useState(null); // null | 5 | 1
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isSending]);
 
-  const ask = async (question) => {
-    if (!question.trim() || loading) return;
-    setMessages((m) => [...m, { role: 'user', content: question }]);
-    setInput('');
-    setLoading(true);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await aiAdvisorService.getConversations();
+        if (!cancelled) setConversations(list);
+      } catch (err) {
+        if (!cancelled) setError(err.message || 'Could not load conversations.');
+      } finally {
+        if (!cancelled) setIsLoadingList(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!isLoadingConversation) inputRef.current?.focus();
+  }, [isLoadingConversation, activeConversationId]);
+
+  const refreshConversations = async () => {
     try {
-      const response = await advisorService.ask(question);
-      setMessages((m) => [...m, { role: 'assistant', ...response }]);
-    } finally {
-      setLoading(false);
+      const list = await aiAdvisorService.getConversations();
+      setConversations(list);
+    } catch {
+      // non-fatal — keep whatever list we had
     }
   };
 
+  const handleNewChat = () => {
+    setActiveConversationId(null);
+    setMessages([]);
+    setInput('');
+    setError('');
+    setFeedbackGiven(null);
+    inputRef.current?.focus();
+  };
+
+  const handleSelectConversation = async (id) => {
+    if (id === activeConversationId) return;
+    setActiveConversationId(id);
+    setIsLoadingConversation(true);
+    setError('');
+    setFeedbackGiven(null);
+    try {
+      const conv = await aiAdvisorService.getConversation(id);
+      setMessages(conv.messages || []);
+    } catch (err) {
+      if (err.status === 404) {
+        await refreshConversations();
+        handleNewChat();
+      } else {
+        setError(err.message || 'Could not load that conversation.');
+      }
+    } finally {
+      setIsLoadingConversation(false);
+    }
+  };
+
+  const handleSend = async (text) => {
+    const message = (text ?? input).trim();
+    if (!message || isSending) return;
+    setError('');
+    setIsSending(true);
+    try {
+      const response = await aiAdvisorService.sendMessage(
+        message,
+        activeConversationId
+      );
+      setActiveConversationId(response.conversationId);
+      // Append the persisted messages returned by the API — do not
+      // optimistically append the user message or it will show twice.
+      setMessages((curr) => [
+        ...curr,
+        response.userMessage,
+        response.assistantMessage,
+      ]);
+      setInput('');
+      await refreshConversations();
+    } catch (err) {
+      setError(err.message || 'Unable to send your message. Please try again.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    handleSend();
+  };
+
+  const handleFeedback = async (rating) => {
+    if (!activeConversationId || feedbackGiven != null) return;
+    try {
+      await aiAdvisorService.submitFeedback(activeConversationId, rating);
+      setFeedbackGiven(rating);
+    } catch (err) {
+      setError(err.message || 'Could not submit feedback.');
+    }
+  };
+
+  const hasMessages = messages.length > 0;
+  const lastAssistantIndex = messages
+    .map((m) => m.role)
+    .lastIndexOf('assistant');
+
   return (
-    <>
-      <PageHeader
-        title="AI Debt Advisor"
-        description="Ask about your business finances. Answers are based on your records."
-      />
-      <div className="mb-4 rounded-md border border-line bg-surface p-3 text-xs text-muted">
-        <strong className="text-ink font-medium">Demo mode.</strong> Responses are simulated until the backend AI service is connected. Figures are based on your current mock data.
-      </div>
-
-      {messages.length === 1 && (
-        <div className="mb-6">
-          <p className="text-sm text-muted mb-3">Try asking:</p>
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTED.map((q) => (
-              <button key={q} onClick={() => ask(q)}
-                className="text-sm px-3 py-2 rounded-md border border-line bg-paper text-ink hover:border-accent hover:bg-accent/5 transition-colors">
-                {q}
-              </button>
-            ))}
-          </div>
+    <div className="-mx-4 sm:-mx-8 -my-6 h-[calc(100vh-4rem)] lg:h-screen flex bg-paper">
+      {/* Sidebar — conversation history */}
+      <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-white flex-col shrink-0">
+        <div className="p-3 border-b border-line">
+          <Button onClick={handleNewChat} className="w-full">
+            <Plus size={16} /> New chat
+          </Button>
         </div>
-      )}
-
-      <div className="rounded-lg border border-line bg-paper">
-        <div className="p-5 space-y-4 max-h-[520px] overflow-y-auto">
-          {messages.map((m, i) => (
-            <div key={i} className={m.role === 'user' ? 'flex justify-end' : ''}>
-              {m.role === 'user' ? (
-                <div className="max-w-[85%] bg-accent text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm">
-                  {m.content}
-                </div>
-              ) : (
-                <div className="max-w-[90%]">
-                  <div className="flex items-start gap-2">
-                    <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0">
-                      <MessageSquareText size={14} />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm text-ink bg-surface rounded-lg rounded-tl-sm px-4 py-2.5">
-                        {m.content}
-                      </p>
-                      {m.references?.length > 0 && (
-                        <div className="mt-2 space-y-1.5 pl-1">
-                          {m.references.map((r, j) => (
-                            <div key={j} className="text-xs bg-surface-2 rounded px-3 py-2">
-                              <p className="text-ink font-medium">{r.label}</p>
-                              <p className="text-muted">{r.detail}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {m.followUps?.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {m.followUps.map((f, j) => (
-                            <button key={j} onClick={() => ask(f)}
-                              className="text-xs px-2.5 py-1.5 rounded border border-line text-muted hover:text-ink hover:border-accent bg-paper">
-                              {f}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-          {loading && (
-            <div className="flex items-center gap-2 text-muted text-sm">
-              <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center">
-                <MessageSquareText size={14} />
-              </div>
-              <div className="h-4 w-4 border-2 border-line border-t-accent rounded-full animate-spin" />
-              <span>Thinking…</span>
+        <div className="flex-1 overflow-y-auto p-2">
+          {isLoadingList ? (
+            <p className="p-4 text-xs text-muted">Loading…</p>
+          ) : conversations.length === 0 ? (
+            <p className="p-4 text-xs text-muted">
+              No conversations yet. Start a new chat to ask about your business.
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {conversations.map((conv) => (
+                <button
+                  key={conv.id}
+                  onClick={() => handleSelectConversation(conv.id)}
+                  className={cn(
+                    'w-full text-left px-3 py-2.5 rounded-md transition-colors',
+                    activeConversationId === conv.id
+                      ? 'bg-surface-2 text-ink font-medium'
+                      : 'text-muted hover:text-ink hover:bg-surface'
+                  )}
+                >
+                  <p className="text-sm truncate">
+                    {conv.title || 'Untitled conversation'}
+                  </p>
+                  <p className="text-xs text-muted mt-0.5 truncate">
+                    {formatDate(conv.updatedAtUtc ?? conv.createdAtUtc)}
+                    {conv.messageCount != null && (
+                      <> · {conv.messageCount} message{conv.messageCount === 1 ? '' : 's'}</>
+                    )}
+                  </p>
+                </button>
+              ))}
             </div>
           )}
-          <div ref={bottomRef} />
         </div>
-        <div className="border-t border-line p-3">
-          <form onSubmit={(e) => { e.preventDefault(); ask(input); }} className="flex gap-2">
+      </aside>
+
+      {/* Chat area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="border-b border-line bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0"
+              aria-hidden
+            >
+              <MessageSquareText size={16} strokeWidth={1.75} />
+            </span>
+            <div className="min-w-0">
+              <h1 className="font-display text-lg text-ink leading-tight">
+                AI Debt Advisor
+              </h1>
+              <p className="text-xs text-muted truncate">
+                Answers grounded in your recorded transactions
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleNewChat}
+            className="md:hidden shrink-0"
+          >
+            <Plus size={14} /> New
+          </Button>
+        </header>
+
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4 bg-paper">
+          {isLoadingConversation ? (
+            <div className="flex items-center justify-center py-12">
+              <LoadingState label="Loading conversation…" />
+            </div>
+          ) : !hasMessages ? (
+            <EmptyState onAsk={handleSend} />
+          ) : (
+            <>
+              {messages.map((m, i) => (
+                <MessageBubble key={m.id ?? i} message={m} />
+              ))}
+              {isSending && <TypingIndicator />}
+              {!isSending && lastAssistantIndex >= 0 && feedbackGiven == null && (
+                <FeedbackBar onRate={handleFeedback} />
+              )}
+              {feedbackGiven != null && !isSending && (
+                <p className="text-xs text-muted text-center py-2">
+                  Thanks for your feedback.
+                </p>
+              )}
+            </>
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger"
+            >
+              {error}
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        <div className="border-t border-line bg-white px-4 sm:px-6 py-3">
+          <form onSubmit={handleSubmit} className="flex gap-2">
             <input
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about your money…"
-              className="flex-1 h-11 px-3 rounded-md border border-line bg-paper text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
-              aria-label="Message the AI Debt Advisor"
+              placeholder={
+                activeConversationId
+                  ? 'Ask a follow-up question…'
+                  : 'Ask about your business finances…'
+              }
+              className="flex-1 h-11 px-3 rounded-md border border-line bg-white text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              aria-label="Message the AI advisor"
+              disabled={isSending || isLoadingConversation}
+              maxLength={2000}
             />
-            <Button type="submit" disabled={!input.trim() || loading} aria-label="Send">
-              <Send size={16} />
-            </Button>
+            <button
+              type="submit"
+              disabled={!input.trim() || isSending || isLoadingConversation}
+              className="h-11 w-11 rounded-md bg-accent text-white hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center transition-colors shrink-0"
+              aria-label="Send message"
+            >
+              {isSending
+                ? <Loader2 size={16} className="animate-spin" />
+                : <Send size={16} />}
+            </button>
           </form>
         </div>
       </div>
-    </>
+    </div>
+  );
+}
+
+function EmptyState({ onAsk }) {
+  return (
+    <div className="max-w-2xl mx-auto py-6">
+      <div className="text-center mb-8">
+        <div
+          className="mx-auto h-14 w-14 rounded-full bg-accent/10 text-accent flex items-center justify-center"
+          aria-hidden
+        >
+          <MessageSquareText size={24} strokeWidth={1.5} />
+        </div>
+        <h2 className="mt-4 font-display text-2xl text-ink">
+          Ask about your money
+        </h2>
+        <p className="mt-2 text-muted text-sm measure mx-auto">
+          The advisor answers based on the customers, suppliers, and
+          transactions you have recorded. Try one of these to get started:
+        </p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-2">
+        {SUGGESTIONS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => onAsk(s)}
+            className="text-left text-sm px-4 py-3 rounded-md border border-line bg-white text-ink hover:border-accent hover:bg-accent/5 transition-colors"
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+      <p className="mt-8 text-center text-xs text-muted">
+        The advisor only reads your data — it never creates or changes records.
+      </p>
+    </div>
+  );
+}
+
+function MessageBubble({ message }) {
+  const isUser = message.role === 'user';
+  if (isUser) {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[80%] bg-accent text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm whitespace-pre-wrap break-words">
+          {message.content}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start gap-2">
+      <div
+        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0 mt-0.5"
+        aria-hidden
+      >
+        <MessageSquareText size={14} strokeWidth={1.75} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="bg-surface rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words">
+          {message.content}
+        </div>
+        {message.createdAtUtc && (
+          <p className="text-xs text-muted mt-1 px-1">
+            {formatDate(message.createdAtUtc)}
+            {message.provider && (
+              <span className="text-muted/70"> · {message.provider}</span>
+            )}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TypingIndicator() {
+  return (
+    <div className="flex items-center gap-2 text-muted text-sm">
+      <div
+        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center"
+        aria-hidden
+      >
+        <MessageSquareText size={14} strokeWidth={1.75} />
+      </div>
+      <div className="flex items-center gap-1" aria-label="Thinking">
+        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
+          style={{ animationDelay: '150ms' }}
+        />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
+          style={{ animationDelay: '300ms' }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function FeedbackBar({ onRate }) {
+  return (
+    <div className="flex items-center justify-center gap-3 py-2 text-xs text-muted">
+      <span>Was this conversation helpful?</span>
+      <button
+        onClick={() => onRate(5)}
+        className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-line hover:border-accent hover:text-accent transition-colors"
+        aria-label="Yes, helpful"
+      >
+        <ThumbsUp size={12} /> Yes
+      </button>
+      <button
+        onClick={() => onRate(1)}
+        className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-line hover:border-accent hover:text-accent transition-colors"
+        aria-label="No, not helpful"
+      >
+        <ThumbsDown size={12} /> No
+      </button>
+    </div>
   );
 }

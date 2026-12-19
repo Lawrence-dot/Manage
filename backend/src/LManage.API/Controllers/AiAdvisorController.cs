@@ -25,6 +25,7 @@ public sealed class AiAdvisorController(
     IGroqChatClient groq,
     AiAdvisorToolExecutor toolExecutor,
     IOptions<GroqOptions> groqOptions,
+    IConfiguration configuration,
     ILogger<AiAdvisorController> logger) : ControllerBase
 {
     private const string ProviderName = "Groq";
@@ -67,6 +68,14 @@ public sealed class AiAdvisorController(
         AskAdvisorRequest request,
         CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(request.Message))
+        {
+            return BadRequest(new
+            {
+                message = "Please enter a message."
+            });
+        }
+
         var messageText = request.Message.Trim();
 
         AiConversation conversation;
@@ -97,62 +106,110 @@ public sealed class AiAdvisorController(
             db.AiConversations.Add(conversation);
         }
 
-        // Keep the existing response contract's financial summary fields.
-        var financialSnapshot = await GetFinancialSnapshotAsync(ct);
-
-        // Load recent conversation history for conversational continuity.
-        var previousMessages = await db.AiMessages
-            .Where(x =>
-                x.BusinessId == current.BusinessId &&
-                x.ConversationId == conversation.Id)
-            .OrderByDescending(x => x.CreatedAtUtc)
-            .Take(ConversationHistoryLimit)
-            .OrderBy(x => x.CreatedAtUtc)
-            .ToListAsync(ct);
-
-        var chatMessages = new List<GroqChatMessage>
-        {
-            new()
-            {
-                Role = "system",
-                Content = SystemPrompt
-            }
-        };
-
-        chatMessages.AddRange(previousMessages.Select(x => new GroqChatMessage
-        {
-            Role = x.Role,
-            Content = x.Content
-        }));
-
-        chatMessages.Add(new GroqChatMessage
-        {
-            Role = "user",
-            Content = messageText
-        });
-
-        var executedTools = new List<object>();
-        GroqChatResponse? response = null;
-
-        var maxIterations = Math.Clamp(
-            groqOptions.Value.MaxToolIterations,
-            1,
-            10);
-
         try
         {
-            var toolDefinitions = toolExecutor.GetToolDefinitions();
+            // Keep the existing response contract's financial summary fields.
+            var financialSnapshot = await GetFinancialSnapshotAsync(ct);
+
+            // Load recent conversation history for conversational continuity.
+            var previousMessages = await db.AiMessages
+                .Where(x =>
+                    x.BusinessId == current.BusinessId &&
+                    x.ConversationId == conversation.Id)
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .Take(ConversationHistoryLimit)
+                .OrderBy(x => x.CreatedAtUtc)
+                .ToListAsync(ct);
+
+            var chatMessages = new List<GroqChatMessage>
+            {
+                new()
+                {
+                    Role = "system",
+                    Content = SystemPrompt
+                }
+            };
+
+            chatMessages.AddRange(previousMessages.Select(x => new GroqChatMessage
+            {
+                Role = x.Role,
+                Content = x.Content
+            }));
+
+            chatMessages.Add(new GroqChatMessage
+            {
+                Role = "user",
+                Content = messageText
+            });
+
+            var executedTools = new List<object>();
+            GroqChatResponse? response = null;
+
+            var maxIterations = Math.Clamp(
+                groqOptions.Value.MaxToolIterations,
+                1,
+                10);
+
+            // Set Groq:EnableTools=false to test Groq without function calling.
+            var toolsEnabled = configuration.GetValue<bool?>(
+                "Groq:EnableTools") ?? true;
+
+            IReadOnlyList<JsonObject>? toolDefinitions = toolsEnabled
+                ? toolExecutor.GetToolDefinitions()
+                : null;
+
+            logger.LogInformation(
+                "Starting Groq request. ToolsEnabled: {ToolsEnabled}, ToolCount: {ToolCount}, MessageCount: {MessageCount}, Model: {Model}",
+                toolsEnabled,
+                toolDefinitions?.Count ?? 0,
+                chatMessages.Count,
+                groqOptions.Value.Model);
+
+            if (toolDefinitions is not null)
+            {
+                foreach (var tool in toolDefinitions)
+                {
+                    logger.LogInformation(
+                        "Registered Groq tool: {ToolName}",
+                        tool["function"]?["name"]?.GetValue<string>());
+                }
+            }
 
             // Execute the model's requested tools, within the configured limit.
             for (var iteration = 0; iteration < maxIterations; iteration++)
             {
+                logger.LogInformation(
+                    "Calling Groq. Iteration: {Iteration}/{MaxIterations}, Messages: {MessageCount}, Tools: {ToolCount}",
+                    iteration + 1,
+                    maxIterations,
+                    chatMessages.Count,
+                    toolDefinitions?.Count ?? 0);
+
                 response = await groq.CompleteAsync(
                     chatMessages,
                     toolDefinitions,
                     ct);
 
+                logger.LogInformation(
+                    "Groq response received. Iteration: {Iteration}, FinishReason: {FinishReason}, ToolCalls: {ToolCallCount}, HasContent: {HasContent}",
+                    iteration + 1,
+                    response.FinishReason,
+                    response.ToolCalls.Count,
+                    !string.IsNullOrWhiteSpace(response.Content));
+
                 if (response.ToolCalls.Count == 0)
                     break;
+
+                // Tools should not be returned when they are disabled.
+                if (!toolsEnabled)
+                {
+                    logger.LogWarning(
+                        "Groq returned {ToolCallCount} tool calls although tools are disabled.",
+                        response.ToolCalls.Count);
+
+                    response.ToolCalls.Clear();
+                    break;
+                }
 
                 // Preserve the assistant's tool-call message in the conversation
                 // sent back to Groq.
@@ -165,6 +222,11 @@ public sealed class AiAdvisorController(
 
                 foreach (var toolCall in response.ToolCalls)
                 {
+                    logger.LogInformation(
+                        "Executing Groq tool call. Tool: {ToolName}, ToolCallId: {ToolCallId}",
+                        toolCall.Name,
+                        toolCall.Id);
+
                     var toolResult = await ExecuteToolSafelyAsync(
                         toolCall,
                         ct);
@@ -187,8 +249,14 @@ public sealed class AiAdvisorController(
 
             // If the model still requested tools after the configured limit,
             // ask it for a final answer without giving it further tool access.
-            if (response is not null && response.ToolCalls.Count > 0)
+            if (toolsEnabled &&
+                response is not null &&
+                response.ToolCalls.Count > 0)
             {
+                logger.LogWarning(
+                    "Groq reached the maximum tool execution limit of {MaxIterations}.",
+                    maxIterations);
+
                 chatMessages.Add(new GroqChatMessage
                 {
                     Role = "system",
@@ -196,6 +264,9 @@ public sealed class AiAdvisorController(
                               "information already returned by the tools. Do not " +
                               "request or assume additional financial information."
                 });
+
+                logger.LogInformation(
+                    "Requesting final Groq response without tools.");
 
                 response = await groq.CompleteAsync(
                     chatMessages,
@@ -239,6 +310,12 @@ public sealed class AiAdvisorController(
             conversation.UpdatedAtUtc = DateTime.UtcNow;
 
             await db.SaveChangesAsync(ct);
+
+            logger.LogInformation(
+                "Groq AI Advisor completed successfully. BusinessId: {BusinessId}, ConversationId: {ConversationId}, ExecutedTools: {ExecutedToolCount}",
+                current.BusinessId,
+                conversation.Id,
+                executedTools.Count);
 
             return Ok(new AdvisorAnswerResponse(
                 conversation.Id,

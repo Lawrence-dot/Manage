@@ -1,24 +1,24 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Send, MessageSquareText, ArrowRight } from 'lucide-react';
+import { Send, MessageSquareText, ArrowRight, Loader2 } from 'lucide-react';
 import { aiAdvisorService } from '../../../services/aiAdvisor';
 
 const SUGGESTIONS = [
-  'Who owes me the most?',
-  'Any overdue payments?',
-  'What do I owe suppliers?',
-  'Can I afford more credit?',
+  'How much do my customers owe me?',
+  'Who are my top five debtors?',
+  'Which customer debts are overdue?',
+  'How much do I owe my suppliers?',
 ];
 
 export function AiChatWidget() {
   const [messages, setMessages] = useState([]);
+  const [conversationId, setConversationId] = useState(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Auto-scroll the message panel whenever a new message arrives
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -26,15 +26,21 @@ export function AiChatWidget() {
   }, [messages, loading]);
 
   const ask = async (text) => {
-    const question = (text || '').trim();
-    if (!question || loading) return;
+    const message = (text ?? input).trim();
+    if (!message || loading) return;
     setError('');
     setInput('');
-    setMessages((m) => [...m, { role: 'user', content: question }]);
     setLoading(true);
     try {
-      const res = await aiAdvisorService.send({ message: question });
-      setMessages((m) => [...m, { role: 'assistant', ...res }]);
+      const response = await aiAdvisorService.sendMessage(message, conversationId);
+      setConversationId(response.conversationId);
+      // Append the messages returned by the API — do not optimistically
+      // add the user message or it appears twice.
+      setMessages((curr) => [
+        ...curr,
+        response.userMessage,
+        response.assistantMessage,
+      ]);
     } catch (err) {
       setError(err.message || 'Could not reach the advisor. Please try again.');
     } finally {
@@ -44,7 +50,7 @@ export function AiChatWidget() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    ask(input);
+    ask();
   };
 
   return (
@@ -76,10 +82,10 @@ export function AiChatWidget() {
           </Link>
         </div>
 
-        {/* Conversation area */}
+        {/* Messages */}
         <div
           ref={scrollRef}
-          className="px-5 py-4 max-h-[320px] overflow-y-auto space-y-4"
+          className="px-5 py-4 max-h-[340px] overflow-y-auto space-y-4"
         >
           {messages.length === 0 ? (
             <div>
@@ -100,11 +106,11 @@ export function AiChatWidget() {
           ) : (
             messages.map((m, i) => (
               <div
-                key={i}
+                key={m.id ?? i}
                 className={m.role === 'user' ? 'flex justify-end' : ''}
               >
                 {m.role === 'user' ? (
-                  <div className="max-w-[80%] bg-accent text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm">
+                  <div className="max-w-[80%] bg-accent text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm whitespace-pre-wrap break-words">
                     {m.content}
                   </div>
                 ) : (
@@ -116,43 +122,9 @@ export function AiChatWidget() {
                       <MessageSquareText size={14} strokeWidth={1.75} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="bg-surface rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink">
-                        {m.answer ?? m.content ?? ''}
+                      <div className="bg-surface rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words">
+                        {m.content}
                       </div>
-                      {m.references?.length > 0 && (
-                        <div className="mt-2 space-y-1.5">
-                          {m.references.slice(0, 3).map((r, j) => (
-                            <div
-                              key={j}
-                              className="text-xs bg-surface-2 rounded px-3 py-1.5"
-                            >
-                              <span className="text-ink font-medium">
-                                {r.label ?? r.name ?? 'Source'}
-                              </span>
-                              {(r.detail ?? r.description) && (
-                                <span className="text-muted">
-                                  {' — '}
-                                  {r.detail ?? r.description}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {m.followUps?.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {m.followUps.slice(0, 3).map((f, j) => (
-                            <button
-                              key={j}
-                              type="button"
-                              onClick={() => ask(f)}
-                              className="text-xs px-2.5 py-1.5 rounded border border-line text-muted hover:text-ink hover:border-accent bg-white transition-colors"
-                            >
-                              {f}
-                            </button>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}
@@ -183,7 +155,7 @@ export function AiChatWidget() {
           )}
         </div>
 
-        {/* Input row */}
+        {/* Composer */}
         <div className="border-t border-line px-3 py-3">
           {error && (
             <p className="text-xs text-danger mb-2 px-1" role="alert">
@@ -195,18 +167,25 @@ export function AiChatWidget() {
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about your money…"
+              placeholder={
+                conversationId
+                  ? 'Ask a follow-up…'
+                  : 'Ask about your business…'
+              }
               className="flex-1 h-11 px-3 rounded-md border border-line bg-white text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               aria-label="Message the AI advisor"
               disabled={loading}
+              maxLength={2000}
             />
             <button
               type="submit"
               disabled={!input.trim() || loading}
-              className="h-11 w-11 rounded-md bg-accent text-white hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
+              className="h-11 w-11 rounded-md bg-accent text-white hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center transition-colors shrink-0"
               aria-label="Send message"
             >
-              <Send size={16} />
+              {loading
+                ? <Loader2 size={16} className="animate-spin" />
+                : <Send size={16} />}
             </button>
           </form>
         </div>

@@ -1,74 +1,75 @@
 
 using System.Globalization;
 using System.Text.Json.Nodes;
+using LManage.Application.Features.AiAdvisor.Tools;
 
 namespace LManage.Application.Features.AiAdvisor.Tools;
 
-public sealed class AiAdvisorToolExecutor
+public sealed class AiAdvisorToolExecutor(
+    IAiAdvisorToolDataSource dataSource)
 {
-    private readonly IAiAdvisorToolDataSource _dataSource;
-
-    public AiAdvisorToolExecutor(IAiAdvisorToolDataSource dataSource)
-    {
-        _dataSource = dataSource;
-    }
-
     public IReadOnlyList<JsonObject> GetToolDefinitions()
     {
         return
         [
             CreateTool(
                 "get_financial_summary",
-                "Get the authenticated business's current financial summary, including outstanding receivables, payables, and financial activity. Optionally filter activity by date.",
+                "Get the business financial summary, including receivables, payables, outstanding balances and payment activity. Optional dates can restrict period activity.",
                 new JsonObject
                 {
-                    ["fromDate"] = DateProperty(),
-                    ["toDate"] = DateProperty()
-                },
-                []),
+                    ["fromDate"] = OptionalDateSchema(
+                        "Optional start date in yyyy-MM-dd format. Use null when no start date is specified."),
+                    ["toDate"] = OptionalDateSchema(
+                        "Optional end date in yyyy-MM-dd format. Use null when no end date is specified.")
+                }),
 
             CreateTool(
                 "get_top_debtors",
-                "Get customers ranked by their total outstanding receivable debt.",
+                "Get customers ranked by their highest outstanding debt balances.",
                 new JsonObject
                 {
-                    ["take"] = IntegerProperty(1, 10)
-                },
-                []),
+                    ["take"] = new JsonObject
+                    {
+                        ["type"] = "integer",
+                        ["description"] = "Number of customers to return, between 1 and 10. Defaults to 5."
+                    }
+                }),
 
             CreateTool(
                 "get_overdue_debts",
-                "Get debts that are past their due dates and still have an outstanding balance.",
+                "Get overdue unpaid debts belonging to the business, including customer receivables and supplier payables.",
                 new JsonObject
                 {
-                    ["take"] = IntegerProperty(1, 10)
-                },
-                []),
+                    ["take"] = new JsonObject
+                    {
+                        ["type"] = "integer",
+                        ["description"] = "Maximum number of overdue debts to return, between 1 and 10. Defaults to 5."
+                    }
+                }),
 
             CreateTool(
                 "get_customer_debt_details",
-                "Get a customer's outstanding debts, adjustments, and repayment history by customer name.",
+                "Get a customer's debt details, outstanding balances, adjustments and payment history.",
                 new JsonObject
                 {
                     ["customerName"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["description"] = "The customer's full or exact name.",
-                        ["minLength"] = 1,
-                        ["maxLength"] = 100
+                        ["description"] = "The customer's name to search for."
                     }
                 },
                 ["customerName"]),
 
             CreateTool(
                 "get_cash_flow_summary",
-                "Get recorded receivable credit, payable credit, customer repayments, and supplier repayments over an optional date range.",
+                "Summarise payments received from customers and payments made to suppliers over an optional date range.",
                 new JsonObject
                 {
-                    ["fromDate"] = DateProperty(),
-                    ["toDate"] = DateProperty()
-                },
-                [])
+                    ["fromDate"] = OptionalDateSchema(
+                        "Optional start date in yyyy-MM-dd format. Use null when no start date is specified."),
+                    ["toDate"] = OptionalDateSchema(
+                        "Optional end date in yyyy-MM-dd format. Use null when no end date is specified.")
+                })
         ];
     }
 
@@ -76,69 +77,158 @@ public sealed class AiAdvisorToolExecutor
         string toolName,
         JsonObject arguments,
         Guid businessId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(toolName);
         ArgumentNullException.ThrowIfNull(arguments);
 
         if (businessId == Guid.Empty)
         {
-            throw new UnauthorizedAccessException(
-                "A valid business context is required.");
+            throw new ArgumentException(
+                "A valid business ID is required.",
+                nameof(businessId));
         }
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        ValidateArguments(toolName, arguments);
-
         return toolName switch
         {
-            "get_financial_summary" =>
-                await _dataSource.GetFinancialSummaryAsync(
-                    businessId,
-                    ReadDate(arguments, "fromDate"),
-                    ReadDate(arguments, "toDate"),
-                    cancellationToken),
+            "get_financial_summary" => await ExecuteFinancialSummaryAsync(
+                arguments,
+                businessId,
+                cancellationToken),
 
-            "get_top_debtors" =>
-                await _dataSource.GetTopDebtorsAsync(
-                    businessId,
-                    ReadTake(arguments),
-                    cancellationToken),
+            "get_top_debtors" => await ExecuteTopDebtorsAsync(
+                arguments,
+                businessId,
+                cancellationToken),
 
-            "get_overdue_debts" =>
-                await _dataSource.GetOverdueDebtsAsync(
-                    businessId,
-                    ReadTake(arguments),
-                    cancellationToken),
+            "get_overdue_debts" => await ExecuteOverdueDebtsAsync(
+                arguments,
+                businessId,
+                cancellationToken),
 
-            "get_customer_debt_details" =>
-                await _dataSource.GetCustomerDebtDetailsAsync(
-                    businessId,
-                    ReadRequiredString(arguments, "customerName"),
-                    cancellationToken),
+            "get_customer_debt_details" => await ExecuteCustomerDebtDetailsAsync(
+                arguments,
+                businessId,
+                cancellationToken),
 
-            "get_cash_flow_summary" =>
-                await _dataSource.GetCashFlowSummaryAsync(
-                    businessId,
-                    ReadDate(arguments, "fromDate"),
-                    ReadDate(arguments, "toDate"),
-                    cancellationToken),
+            "get_cash_flow_summary" => await ExecuteCashFlowSummaryAsync(
+                arguments,
+                businessId,
+                cancellationToken),
 
-            _ => throw new InvalidOperationException(
-                $"Unsupported AI tool: {toolName}")
+            _ => throw new ArgumentException(
+                $"Unsupported AI Advisor tool: {toolName}.",
+                nameof(toolName))
         };
     }
 
-    // ---------------------------------------------------------
-    // TOOL DEFINITIONS
-    // ---------------------------------------------------------
+    private async Task<object?> ExecuteFinancialSummaryAsync(
+        JsonObject arguments,
+        Guid businessId,
+        CancellationToken cancellationToken)
+    {
+        ValidateArguments(
+            arguments,
+            "fromDate",
+            "toDate");
+
+        var fromDate = ReadDate(arguments, "fromDate");
+        var toDate = ReadDate(arguments, "toDate");
+
+        ValidateDateRange(fromDate, toDate);
+
+        return await dataSource.GetFinancialSummaryAsync(
+            businessId,
+            fromDate,
+            toDate,
+            cancellationToken);
+    }
+
+    private async Task<object?> ExecuteTopDebtorsAsync(
+        JsonObject arguments,
+        Guid businessId,
+        CancellationToken cancellationToken)
+    {
+        ValidateArguments(arguments, "take");
+
+        var take = ReadTake(arguments);
+
+        return await dataSource.GetTopDebtorsAsync(
+            businessId,
+            take,
+            cancellationToken);
+    }
+
+    private async Task<object?> ExecuteOverdueDebtsAsync(
+        JsonObject arguments,
+        Guid businessId,
+        CancellationToken cancellationToken)
+    {
+        ValidateArguments(arguments, "take");
+
+        var take = ReadTake(arguments);
+
+        return await dataSource.GetOverdueDebtsAsync(
+            businessId,
+            take,
+            cancellationToken);
+    }
+
+    private async Task<object?> ExecuteCustomerDebtDetailsAsync(
+        JsonObject arguments,
+        Guid businessId,
+        CancellationToken cancellationToken)
+    {
+        ValidateArguments(arguments, "customerName");
+
+        var customerName = ReadRequiredString(
+            arguments,
+            "customerName",
+            100);
+
+        return await dataSource.GetCustomerDebtDetailsAsync(
+            businessId,
+            customerName,
+            cancellationToken);
+    }
+
+    private async Task<object?> ExecuteCashFlowSummaryAsync(
+        JsonObject arguments,
+        Guid businessId,
+        CancellationToken cancellationToken)
+    {
+        ValidateArguments(
+            arguments,
+            "fromDate",
+            "toDate");
+
+        var fromDate = ReadDate(arguments, "fromDate");
+        var toDate = ReadDate(arguments, "toDate");
+
+        ValidateDateRange(fromDate, toDate);
+
+        return await dataSource.GetCashFlowSummaryAsync(
+            businessId,
+            fromDate,
+            toDate,
+            cancellationToken);
+    }
 
     private static JsonObject CreateTool(
         string name,
         string description,
         JsonObject properties,
-        string[] required)
+        params string[] required)
     {
+        var requiredArray = new JsonArray();
+
+        foreach (var property in required)
+        {
+            requiredArray.Add(property);
+        }
+
         return new JsonObject
         {
             ["type"] = "function",
@@ -150,109 +240,101 @@ public sealed class AiAdvisorToolExecutor
                 {
                     ["type"] = "object",
                     ["properties"] = properties,
-                    ["required"] = new JsonArray(
-                        required
-                            .Select(x => (JsonNode?)JsonValue.Create(x))
-                            .ToArray()),
+                    ["required"] = requiredArray,
                     ["additionalProperties"] = false
                 }
             }
         };
     }
 
-    private static JsonObject DateProperty()
+    private static JsonObject OptionalDateSchema(string description)
     {
         return new JsonObject
         {
-            ["type"] = "string",
-            ["format"] = "date",
-            ["description"] = "Optional date in YYYY-MM-DD format."
+            ["type"] = new JsonArray
+            {
+                JsonValue.Create("string"),
+                JsonValue.Create("null")
+            },
+            ["description"] = description
         };
     }
-
-    private static JsonObject IntegerProperty(
-        int minimum,
-        int maximum)
-    {
-        return new JsonObject
-        {
-            ["type"] = "integer",
-            ["minimum"] = minimum,
-            ["maximum"] = maximum,
-            ["description"] = $"Number of records to return ({minimum}-{maximum})."
-        };
-    }
-
-    // ---------------------------------------------------------
-    // ARGUMENT VALIDATION
-    // ---------------------------------------------------------
 
     private static void ValidateArguments(
-        string toolName,
-        JsonObject arguments)
+        JsonObject arguments,
+        params string[] allowedArguments)
     {
-        string[] allowedArguments = toolName switch
+        var allowed = new HashSet<string>(
+            allowedArguments,
+            StringComparer.Ordinal);
+
+        foreach (var property in arguments)
         {
-            "get_financial_summary" =>
-                ["fromDate", "toDate"],
-
-            "get_top_debtors" =>
-                ["take"],
-
-            "get_overdue_debts" =>
-                ["take"],
-
-            "get_customer_debt_details" =>
-                ["customerName"],
-
-            "get_cash_flow_summary" =>
-                ["fromDate", "toDate"],
-
-            _ => throw new InvalidOperationException(
-                $"Unsupported AI tool: {toolName}")
-        };
-
-        var unexpectedArguments = arguments
-            .Select(x => x.Key)
-            .Where(key => !allowedArguments.Contains(
-                key, StringComparer.Ordinal))
-            .ToList();
-
-        if (unexpectedArguments.Count > 0)
-        {
-            throw new ArgumentException(
-                $"Unexpected argument(s): {string.Join(", ", unexpectedArguments)}.");
-        }
-
-        if (toolName is "get_financial_summary" or "get_cash_flow_summary")
-        {
-            var fromDate = ReadDate(arguments, "fromDate");
-            var toDate = ReadDate(arguments, "toDate");
-
-            if (fromDate.HasValue &&
-                toDate.HasValue &&
-                fromDate.Value > toDate.Value)
+            if (!allowed.Contains(property.Key))
             {
                 throw new ArgumentException(
-                    "fromDate cannot be later than toDate.");
+                    $"Unexpected argument '{property.Key}'.");
             }
         }
     }
 
-    private static int ReadTake(JsonObject arguments)
+    private static DateOnly? ReadDate(
+        JsonObject arguments,
+        string propertyName)
     {
-        if (arguments["take"] is null)
-            return 5;
+        // Missing properties and explicit JSON null both mean no date filter.
+        if (!arguments.TryGetPropertyValue(propertyName, out var node) ||
+            node is null)
+        {
+            return null;
+        }
 
-        if (!int.TryParse(
-            arguments["take"]!.ToString(),
-            NumberStyles.Integer,
-            CultureInfo.InvariantCulture,
-            out var take) ||
-            take is < 1 or > 10)
+        if (node is not JsonValue valueNode ||
+            !valueNode.TryGetValue<string>(out var value))
         {
             throw new ArgumentException(
-                "The take value must be between 1 and 10.");
+                $"'{propertyName}' must be a date string or null.");
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException(
+                $"'{propertyName}' cannot be an empty date string. Use null instead.");
+        }
+
+        if (!DateOnly.TryParseExact(
+                value,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var date))
+        {
+            throw new ArgumentException(
+                $"Invalid '{propertyName}'. Expected yyyy-MM-dd format.");
+        }
+
+        return date;
+    }
+
+    private static int ReadTake(JsonObject arguments)
+    {
+        if (!arguments.TryGetPropertyValue("take", out var node) ||
+            node is null)
+        {
+            return 5;
+        }
+
+        if (node is not JsonValue valueNode ||
+            !valueNode.TryGetValue<int>(out var take))
+        {
+            throw new ArgumentException(
+                "'take' must be an integer between 1 and 10.");
+        }
+
+        if (take < 1 || take > 10)
+        {
+            throw new ArgumentException(
+                "'take' must be between 1 and 10.");
         }
 
         return take;
@@ -260,39 +342,39 @@ public sealed class AiAdvisorToolExecutor
 
     private static string ReadRequiredString(
         JsonObject arguments,
-        string key)
+        string propertyName,
+        int maxLength)
     {
-        var value = arguments[key]?.GetValue<string>()?.Trim();
-
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 100)
+        if (!arguments.TryGetPropertyValue(propertyName, out var node) ||
+            node is not JsonValue valueNode ||
+            !valueNode.TryGetValue<string>(out var value) ||
+            string.IsNullOrWhiteSpace(value))
         {
             throw new ArgumentException(
-                $"A valid {key} is required.");
+                $"'{propertyName}' is required.");
         }
 
-        return value;
+        var result = value.Trim();
+
+        if (result.Length > maxLength)
+        {
+            throw new ArgumentException(
+                $"'{propertyName}' cannot exceed {maxLength} characters.");
+        }
+
+        return result;
     }
 
-    private static DateOnly? ReadDate(
-        JsonObject arguments,
-        string key)
+    private static void ValidateDateRange(
+        DateOnly? fromDate,
+        DateOnly? toDate)
     {
-        var value = arguments[key]?.GetValue<string>();
-
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-
-        if (!DateOnly.TryParseExact(
-            value,
-            "yyyy-MM-dd",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out var date))
+        if (fromDate.HasValue &&
+            toDate.HasValue &&
+            fromDate.Value > toDate.Value)
         {
             throw new ArgumentException(
-                $"{key} must use YYYY-MM-DD format.");
+                "The start date cannot be later than the end date.");
         }
-
-        return date;
     }
 }
