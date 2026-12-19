@@ -270,8 +270,8 @@ export function CustomersList() {
                     </td>
                     <td className="py-3 px-5 text-muted capitalize">{c.type}</td>
                     <td className="py-3 px-5 text-xs text-muted whitespace-nowrap">
-                      {c.createdAt ? formatDate(c.createdAt) : '—'}
-                    </td>
+                      {(c.createdAtUtc ?? c.createdAt) ? formatDate(c.createdAtUtc ?? c.createdAt) : '—'}
+                    </td>                    
                     <td className="py-3 px-5 text-right tabular font-medium">
                       {formatNaira(c.outstanding)}
                     </td>

@@ -17,6 +17,7 @@ import { Notifications } from './features/notifications/Notifications';
 import { Reports } from './features/reports/Reports';
 import { Settings } from './features/settings/Settings';
 import { NotFound } from './features/NotFound';
+import { History } from './features/history/History';
 
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
         }
       >
         <Route index element={<Dashboard />} />
+        <Route path="history" element={<History />} /> 
         <Route path="customers" element={<CustomersList />} />
         <Route path="customers/:id" element={<CustomerProfile />} />
         <Route path="suppliers" element={<SuppliersList />} />

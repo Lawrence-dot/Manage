@@ -6,6 +6,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <ProjectReference Include="..\LManage.Application\LManage.Application.csproj" />
     <ProjectReference Include="..\LManage.Infrastructure\LManage.Infrastructure.csproj" />

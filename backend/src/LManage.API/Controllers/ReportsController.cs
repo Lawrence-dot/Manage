@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text;
 using LManage.API.Helpers;
+using LManage.API.Services;
 using LManage.Application.Abstractions;
 using LManage.Application.Contracts;
 using LManage.Domain.Enums;
@@ -117,36 +118,10 @@ public sealed class ReportsController(
                 message = "FromUtc cannot be later than ToUtc. Page must be greater than zero and PageSize must be between 1 and 100."
             });
 
-        var now = DateTime.UtcNow;
+        var rows = GetOverdueRows(
+            await GetDebtRows(null, dates, ct));
 
-        var rows = (await GetDebtRows(null, dates, ct))
-            .Where(x =>
-                x.OutstandingBalance > 0m
-                && x.DueDateUtc.HasValue
-                && x.DueDateUtc.Value < now)
-            .Select(x => x with
-            {
-                DaysOverdue = Math.Max(
-                    1,
-                    (int)Math.Floor(
-                        (now - x.DueDateUtc!.Value).TotalDays))
-            })
-            .OrderByDescending(x => x.DaysOverdue)
-            .ToList();
-
-        var summary = new ReportSummary
-        {
-            TotalAmount = rows.Sum(x => x.AdjustedPrincipal),
-            Count = rows.Count,
-            OpenAmount = rows.Sum(x => x.OutstandingBalance),
-            PaidAmount = rows.Sum(x => x.AmountPaid),
-            OverdueAmount = rows.Sum(x => x.OutstandingBalance),
-            TotalDaysOverdue = rows.Sum(x => (decimal)(x.DaysOverdue ?? 0)),
-            OldestDaysOverdue = rows
-                .Select(x => x.DaysOverdue ?? 0)
-                .DefaultIfEmpty(0)
-                .Max()
-        };
+        var summary = BuildOverdueSummary(rows);
 
         return Ok(CreateResponse("overdue", dates, summary, rows));
     }
@@ -164,15 +139,7 @@ public sealed class ReportsController(
 
         var rows = await GetCustomerPerformanceRows(dates, ct);
 
-        var summary = new ReportSummary
-        {
-            CustomerCount = rows.Count,
-            TotalCreditGiven = rows.Sum(x => x.CreditGivenInPeriod),
-            TotalPaidToCustomers = rows.Sum(x => x.PaidInPeriod),
-            AverageRepaymentRate = rows.Count == 0
-                ? 0m
-                : Math.Round(rows.Average(x => x.RepaymentRate), 2)
-        };
+        var summary = BuildCustomerPerformanceSummary(rows);
 
         return Ok(CreateResponse("customer-performance", dates, summary, rows));
     }
@@ -190,17 +157,12 @@ public sealed class ReportsController(
 
         var rows = await GetCashFlowRows(dates, ct);
 
-        var summary = new ReportSummary
-        {
-            TotalCreditGiven = rows.Sum(x => x.NewReceivables),
-            TotalCreditReceived = rows.Sum(x => x.NewPayables),
-            TotalPaymentsReceived = rows.Sum(x => x.CustomerCollections),
-            TotalSupplierPayments = rows.Sum(x => x.SupplierPayments)
-        };
+        var summary = BuildCashFlowSummary(rows);
 
         return Ok(CreateResponse("cash-flow", dates, summary, rows));
     }
 
+    // Existing CSV export.
     [HttpGet("{reportType}/export")]
     public async Task<IActionResult> Export(
         string reportType,
@@ -235,22 +197,8 @@ public sealed class ReportsController(
 
             case "overdue":
             {
-                var now = DateTime.UtcNow;
-
-                var rows = (await GetDebtRows(null, dates, ct))
-                    .Where(x =>
-                        x.OutstandingBalance > 0m
-                        && x.DueDateUtc.HasValue
-                        && x.DueDateUtc.Value < now)
-                    .Select(x => x with
-                    {
-                        DaysOverdue = Math.Max(
-                            1,
-                            (int)Math.Floor(
-                                (now - x.DueDateUtc!.Value).TotalDays))
-                    })
-                    .OrderByDescending(x => x.DaysOverdue)
-                    .ToList();
+                var rows = GetOverdueRows(
+                    await GetDebtRows(null, dates, ct));
 
                 csv = ToCsv(rows);
                 break;
@@ -297,6 +245,209 @@ public sealed class ReportsController(
             bytes,
             "text/csv; charset=utf-8",
             $"lmanage-{normalizedType}-{DateTime.UtcNow:yyyyMMddHHmmss}.csv");
+    }
+
+    // PDF export for all report types.
+    [HttpGet("{reportType}/export/pdf")]
+    public async Task<IActionResult> ExportPdf(
+        string reportType,
+        [FromQuery] ReportDateQuery dates,
+        CancellationToken ct)
+    {
+        if (!ValidateRequest(dates))
+            return BadRequest(new
+            {
+                message = "FromUtc cannot be later than ToUtc. Page must be greater than zero and PageSize must be between 1 and 100."
+            });
+
+        var normalizedType = reportType.Trim().ToLowerInvariant();
+
+        switch (normalizedType)
+        {
+            case "receivables":
+            {
+                var rows = await GetDebtRows(
+                    DebtDirection.Receivable, dates, ct);
+
+                return await CreatePdfFile(
+                    "Receivables Report",
+                    normalizedType,
+                    dates,
+                    BuildDebtSummary(rows),
+                    rows,
+                    ct);
+            }
+
+            case "payables":
+            {
+                var rows = await GetDebtRows(
+                    DebtDirection.Payable, dates, ct);
+
+                return await CreatePdfFile(
+                    "Payables Report",
+                    normalizedType,
+                    dates,
+                    BuildDebtSummary(rows),
+                    rows,
+                    ct);
+            }
+
+            case "collections":
+            {
+                var rows = await GetPaymentRows(
+                    DebtDirection.Receivable, dates, ct);
+
+                var summary = new ReportSummary
+                {
+                    TotalCollected = rows.Sum(x => x.Amount),
+                    Count = rows.Count,
+                    UniqueCustomers = rows
+                        .Where(x => x.CounterpartyId.HasValue)
+                        .Select(x => x.CounterpartyId!.Value)
+                        .Distinct()
+                        .Count()
+                };
+
+                return await CreatePdfFile(
+                    "Collections Report",
+                    normalizedType,
+                    dates,
+                    summary,
+                    rows,
+                    ct);
+            }
+
+            case "supplier-payments":
+            {
+                var rows = await GetPaymentRows(
+                    DebtDirection.Payable, dates, ct);
+
+                var summary = new ReportSummary
+                {
+                    TotalPaid = rows.Sum(x => x.Amount),
+                    Count = rows.Count,
+                    UniqueSuppliers = rows
+                        .Where(x => x.CounterpartyId.HasValue)
+                        .Select(x => x.CounterpartyId!.Value)
+                        .Distinct()
+                        .Count()
+                };
+
+                return await CreatePdfFile(
+                    "Supplier Payments Report",
+                    normalizedType,
+                    dates,
+                    summary,
+                    rows,
+                    ct);
+            }
+
+            case "overdue":
+            {
+                var rows = GetOverdueRows(
+                    await GetDebtRows(null, dates, ct));
+
+                return await CreatePdfFile(
+                    "Overdue Report",
+                    normalizedType,
+                    dates,
+                    BuildOverdueSummary(rows),
+                    rows,
+                    ct);
+            }
+
+            case "customer-performance":
+            {
+                var rows = await GetCustomerPerformanceRows(dates, ct);
+
+                return await CreatePdfFile(
+                    "Customer Performance Report",
+                    normalizedType,
+                    dates,
+                    BuildCustomerPerformanceSummary(rows),
+                    rows,
+                    ct);
+            }
+
+            case "cash-flow":
+            {
+                var rows = await GetCashFlowRows(dates, ct);
+
+                return await CreatePdfFile(
+                    "Cash Flow Report",
+                    normalizedType,
+                    dates,
+                    BuildCashFlowSummary(rows),
+                    rows,
+                    ct);
+            }
+
+            default:
+                return BadRequest(new
+                {
+                    message = "Unsupported report type. Supported: receivables, payables, overdue, collections, supplier-payments, customer-performance, cash-flow."
+                });
+        }
+    }
+
+    private async Task<IActionResult> CreatePdfFile<T>(
+        string title,
+        string reportType,
+        ReportDateQuery dates,
+        ReportSummary summary,
+        IReadOnlyList<T> rows,
+        CancellationToken ct)
+    {
+        var business = await db.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.Id == current.BusinessId,
+                ct);
+
+        if (business is null)
+            return NotFound(new { message = "Business not found." });
+
+        var summaryText = string.Join(
+            " | ",
+            typeof(ReportSummary)
+                .GetProperties()
+                .Select(property =>
+                {
+                    var value = property.GetValue(summary);
+
+                    if (value is null)
+                        return null;
+
+                    var formatted = value switch
+                    {
+                        decimal amount => amount.ToString(
+                            "N2",
+                            CultureInfo.InvariantCulture),
+
+                        _ => Convert.ToString(
+                            value,
+                            CultureInfo.InvariantCulture)
+                    };
+
+                    return $"{property.Name}: {formatted}";
+                })
+                .Where(x => !string.IsNullOrWhiteSpace(x)));
+
+        if (string.IsNullOrWhiteSpace(summaryText))
+            summaryText = "No summary available.";
+
+        var pdf = LManagePdfService.Generate(
+            title,
+            business,
+            dates.FromUtc,
+            dates.ToUtc,
+            summaryText,
+            rows);
+
+        return File(
+            pdf,
+            "application/pdf",
+            $"lmanage-{reportType}-{DateTime.UtcNow:yyyyMMddHHmmss}.pdf");
     }
 
     private async Task<List<DebtReportRow>> GetDebtRows(
@@ -380,6 +531,7 @@ public sealed class ReportsController(
             .Where(x =>
                 x.BusinessId == current.BusinessId
                 && !x.IsReversed
+                && !x.DebtTransaction.IsReversed
                 && x.DebtTransaction.Direction == direction);
 
         if (dates.FromUtc.HasValue)
@@ -584,6 +736,7 @@ public sealed class ReportsController(
             .Where(x =>
                 x.BusinessId == current.BusinessId
                 && !x.IsReversed
+                && !x.DebtTransaction.IsReversed
                 && x.PaidAtUtc >= from
                 && x.PaidAtUtc <= to)
             .Include(x => x.DebtTransaction)
@@ -629,6 +782,72 @@ public sealed class ReportsController(
         }
 
         return rows;
+    }
+
+    private static List<DebtReportRow> GetOverdueRows(
+        IReadOnlyList<DebtReportRow> source)
+    {
+        var now = DateTime.UtcNow;
+
+        return source
+            .Where(x =>
+                x.OutstandingBalance > 0m
+                && x.DueDateUtc.HasValue
+                && x.DueDateUtc.Value < now)
+            .Select(x => x with
+            {
+                DaysOverdue = Math.Max(
+                    1,
+                    (int)Math.Floor(
+                        (now - x.DueDateUtc!.Value).TotalDays))
+            })
+            .OrderByDescending(x => x.DaysOverdue)
+            .ToList();
+    }
+
+    private static ReportSummary BuildOverdueSummary(
+        IReadOnlyList<DebtReportRow> rows)
+    {
+        return new ReportSummary
+        {
+            TotalAmount = rows.Sum(x => x.AdjustedPrincipal),
+            Count = rows.Count,
+            OpenAmount = rows.Sum(x => x.OutstandingBalance),
+            PaidAmount = rows.Sum(x => x.AmountPaid),
+            OverdueAmount = rows.Sum(x => x.OutstandingBalance),
+            TotalDaysOverdue = rows.Sum(
+                x => (decimal)(x.DaysOverdue ?? 0)),
+            OldestDaysOverdue = rows
+                .Select(x => x.DaysOverdue ?? 0)
+                .DefaultIfEmpty(0)
+                .Max()
+        };
+    }
+
+    private static ReportSummary BuildCustomerPerformanceSummary(
+        IReadOnlyList<CustomerPerformanceReportRow> rows)
+    {
+        return new ReportSummary
+        {
+            CustomerCount = rows.Count,
+            TotalCreditGiven = rows.Sum(x => x.CreditGivenInPeriod),
+            TotalPaidToCustomers = rows.Sum(x => x.PaidInPeriod),
+            AverageRepaymentRate = rows.Count == 0
+                ? 0m
+                : Math.Round(rows.Average(x => x.RepaymentRate), 2)
+        };
+    }
+
+    private static ReportSummary BuildCashFlowSummary(
+        IReadOnlyList<CashFlowReportRow> rows)
+    {
+        return new ReportSummary
+        {
+            TotalCreditGiven = rows.Sum(x => x.NewReceivables),
+            TotalCreditReceived = rows.Sum(x => x.NewPayables),
+            TotalPaymentsReceived = rows.Sum(x => x.CustomerCollections),
+            TotalSupplierPayments = rows.Sum(x => x.SupplierPayments)
+        };
     }
 
     private ReportResponse<T> CreateResponse<T>(

@@ -9,9 +9,14 @@ import { notificationsService } from '../services/notifications';
 import { useAuth } from '../contexts/AuthContext';
 import { Logo } from '../components/Logo';
 import { cn } from '../lib/utils';
+import {
+  LayoutDashboard, History, Users, Truck, ArrowLeftRight, CreditCard, CalendarClock,
+  MessageSquareText, Bell, BarChart3, Settings, Menu, X, LogOut,
+} from 'lucide-react';
 
 const nav = [
   { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/app/history', label: 'History', icon: History },  
   { to: '/app/customers', label: 'Customers', icon: Users },
   { to: '/app/suppliers', label: 'Suppliers', icon: Truck },
   { to: '/app/debts', label: 'Debt management', icon: ArrowLeftRight },
@@ -21,6 +26,7 @@ const nav = [
   { to: '/app/notifications', label: 'Notifications', icon: Bell },
   { to: '/app/reports', label: 'Reports', icon: BarChart3 },
   { to: '/app/settings', label: 'Settings', icon: Settings },
+
 ];
 
 function getInitials(name) {

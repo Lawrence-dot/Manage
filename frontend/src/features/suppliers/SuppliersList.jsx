@@ -170,8 +170,8 @@ export function SuppliersList() {
                       {s.phone && <p className="text-xs text-muted">{s.phone}</p>}
                     </td>
                     <td className="py-3 px-5 text-muted capitalize">{s.type}</td>
-                    <td className="py-3 px-5 text-xs text-muted whitespace-nowrap">
-                      {s.createdAt ? formatDate(s.createdAt) : '—'}
+                   <td className="py-3 px-5 text-xs text-muted whitespace-nowrap">
+                      {(s.createdAtUtc ?? s.createdAt) ? formatDate(s.createdAtUtc ?? s.createdAt) : '—'}
                     </td>
                     <td className="py-3 px-5 text-right tabular font-medium">
                       {formatNaira(s.currentOutstanding ?? 0)}
