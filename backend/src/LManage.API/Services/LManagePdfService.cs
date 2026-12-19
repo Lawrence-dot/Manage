@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using System.Reflection;
 using LManage.Domain.Entities;
@@ -36,7 +37,7 @@ public static class LManagePdfService
                 page.PageColor(Colors.White);
 
                 page.DefaultTextStyle(style =>
-                    style.FontFamily("Arial").FontSize(8));
+                    style.FontFamily("Lato").FontSize(8));
 
                 page.Header().Column(column =>
                 {
@@ -44,17 +45,20 @@ public static class LManagePdfService
 
                     column.Item()
                         .Text("LManage")
+                        .FontFamily("Lato")
                         .FontSize(11)
                         .Bold()
                         .FontColor(Colors.Blue.Darken2);
 
                     column.Item()
                         .Text(title)
+                        .FontFamily("Lato")
                         .FontSize(19)
                         .Bold();
 
                     column.Item()
                         .Text(business.Name)
+                        .FontFamily("Lato")
                         .FontSize(10)
                         .SemiBold();
 

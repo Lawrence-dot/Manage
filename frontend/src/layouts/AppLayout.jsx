@@ -1,9 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import {
-  LayoutDashboard, Users, Truck, ArrowLeftRight, CreditCard, CalendarClock,
-  MessageSquareText, Bell, BarChart3, Settings, Menu, X, LogOut,
-} from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { notificationsService } from '../services/notifications';
 import { useAuth } from '../contexts/AuthContext';

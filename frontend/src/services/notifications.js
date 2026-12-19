@@ -1,3 +1,4 @@
+// src/services/notifications.js
 import { api } from '../lib/api';
 
 const normalize = (n) => ({
@@ -19,7 +20,7 @@ export const notificationsService = {
     return typeof data === 'number' ? data : (data?.count ?? data?.unreadCount ?? 0);
   },
   markRead: async (id) => (await api.post(`/notifications/${id}/read`)).data,
-  markAllRead: async () => (await api.post('/notifications/read-all')).data,
+  markAllRead: async (id) => (await api.post('/notifications/read-all')).data,
   getPreferences: async () => (await api.get('/notification-preferences')).data,
   updatePreferences: async (prefs) => (await api.put('/notification-preferences', prefs)).data,
 };

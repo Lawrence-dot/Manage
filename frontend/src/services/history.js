@@ -1,30 +1,29 @@
 // src/services/history.js
 import { api } from '../lib/api';
+import { downloadBlob, filenameFromDisposition, todayStamp } from '../lib/download';
+
+const VALID_KINDS = new Set([
+  'receivable-created',
+  'receivable-payment',
+  'payable-created',
+  'payable-payment',
+]);
 
 const normalize = (e) => {
-  const kind = String(e.kind ?? e.type ?? e.eventType ?? '').toLowerCase();
-  let normalizedKind = 'unknown';
-  if (kind.includes('receivable') && (kind.includes('creat') || kind.includes('given') || kind.includes('new'))) {
-    normalizedKind = 'receivable-created';
-  } else if (kind.includes('collection') || (kind.includes('receivable') && kind.includes('pay'))) {
-    normalizedKind = 'receivable-payment';
-  } else if (kind.includes('payable') && (kind.includes('creat') || kind.includes('receiv') || kind.includes('new'))) {
-    normalizedKind = 'payable-created';
-  } else if (kind.includes('supplier') && kind.includes('pay')) {
-    normalizedKind = 'payable-payment';
-  } else if (e.kind === 'receivable-created' || e.kind === 'receivable-payment' ||
-             e.kind === 'payable-created' || e.kind === 'payable-payment') {
-    normalizedKind = e.kind;
-  }
+  const kind = VALID_KINDS.has(e.kind) ? e.kind
+    : VALID_KINDS.has(e.eventType) ? e.eventType
+    : e.kind ?? 'receivable-created';
 
   return {
-    ...e,
-    kind: normalizedKind,
-    amount: Number(e.amount ?? e.totalAmount ?? 0) || 0,
-    date: e.occurredAtUtc ?? e.date ?? e.transactionDateUtc ?? e.paidAtUtc ?? e.createdAtUtc,
+    id: e.id,
+    kind,
+    occurredAtUtc: e.occurredAtUtc ?? e.date ?? e.createdAtUtc,
+    counterpartyId: e.counterpartyId ?? null,
     counterpartyName: e.counterpartyName ?? e.customerName ?? e.supplierName ?? '—',
-    counterpartyId: e.counterpartyId ?? e.customerId ?? e.supplierId,
+    amount: Number(e.amount ?? 0) || 0,
     description: e.description ?? e.note ?? '',
+    referenceTransactionId: e.referenceTransactionId ?? e.transactionId ?? null,
+    direction: e.direction ?? (kind.startsWith('receivable') ? 'receivable' : 'payable'),
   };
 };
 
@@ -32,32 +31,53 @@ const buildQuery = (params = {}) => {
   const q = {};
   if (params.fromUtc) q.fromUtc = params.fromUtc;
   if (params.toUtc) q.toUtc = params.toUtc;
-  if (params.kind) q.kind = params.kind; // comma-separated list
+  if (params.kind) {
+    q.kind = Array.isArray(params.kind) ? params.kind.join(',') : params.kind;
+  }
   if (params.search) q.search = params.search;
   if (params.page) q.page = params.page;
   if (params.pageSize) q.pageSize = params.pageSize;
   if (params.sort) q.sort = params.sort;
-  return Object.keys(q).length > 0 ? { params: q } : undefined;
+  return q;
 };
 
 export const historyService = {
-  list: async (params) => {
-    const { data } = await api.get('/history', buildQuery(params));
+  list: async (params = {}) => {
+    const { data } = await api.get('/history', { params: buildQuery(params) });
     if (Array.isArray(data)) {
       return {
         items: data.map(normalize),
         totalCount: data.length,
-        summary: null,
         page: 1,
         pageSize: data.length,
+        summary: null,
       };
     }
     return {
       items: (data?.items || []).map(normalize),
       totalCount: data?.totalCount ?? 0,
-      summary: data?.summary ?? null,
       page: data?.page ?? 1,
-      pageSize: data?.pageSize ?? 100,
+      pageSize: data?.pageSize ?? 50,
+      summary: data?.summary ?? null,
     };
+  },
+
+  exportPdf: async (params = {}) => {
+    const q = buildQuery({
+      fromUtc: params.fromUtc,
+      toUtc: params.toUtc,
+      kind: params.kind,
+      search: params.search,
+      sort: params.sort,
+    });
+    const response = await api.get('/history/export/pdf', {
+      params: q,
+      responseType: 'blob',
+    });
+    const fallback = `lmanage-financial-history-${todayStamp()}.pdf`;
+    const filename = filenameFromDisposition(response.headers, fallback);
+    const blob = new Blob([response.data], { type: 'application/pdf' });
+    downloadBlob(blob, filename);
+    return { filename };
   },
 };

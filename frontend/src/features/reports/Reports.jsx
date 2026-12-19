@@ -1,7 +1,7 @@
 // src/features/reports/Reports.jsx
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Download, FileText, Loader2 } from 'lucide-react';
 import {
   BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from 'recharts';
@@ -27,17 +27,12 @@ const REPORTS = [
   { key: 'customer-performance', label: 'Customer performance', kind: 'performance' },
 ];
 
-/** Normalises report response into { items, summary, meta }. Handles both envelope and bare array. */
 function envelopeOf(data) {
   if (!data) return { items: [], summary: null };
   if (Array.isArray(data)) return { items: data, summary: null };
-  return {
-    items: data.items || data.rows || [],
-    summary: data.summary || null,
-  };
+  return { items: data.items || data.rows || [], summary: data.summary || null };
 }
 
-/** Month-label helper for cash-flow rows. */
 function cashFlowLabel(m) {
   if (m.year && m.month) {
     return `${MONTH_NAMES[m.month - 1] ?? m.month} '${String(m.year).slice(-2)}`;
@@ -48,6 +43,9 @@ function cashFlowLabel(m) {
 export function Reports() {
   const [tab, setTab] = useState('cash-flow');
   const [range, setRange] = useState(ALL_TIME);
+  const [exportingKind, setExportingKind] = useState(null); // 'csv' | 'pdf' | null
+  const [exportError, setExportError] = useState('');
+  const [exportSuccess, setExportSuccess] = useState('');
 
   const params = { fromUtc: range.from || undefined, toUtc: range.to || undefined, pageSize: 100 };
   const period = periodLabel(range);
@@ -72,23 +70,24 @@ export function Reports() {
   const reportMeta = REPORTS.find((r) => r.key === tab);
   const { items, summary } = envelopeOf(query.data);
 
-  const exportCsv = async () => {
+  const runExport = async (kind) => {
+    setExportingKind(kind);
+    setExportError('');
+    setExportSuccess('');
     try {
-      const reportType = tab;
-      const blob = await reportsService.exportCsv(reportType, {
+      const exportParams = {
         fromUtc: range.from || undefined,
         toUtc: range.to || undefined,
-      });
-      const url = URL.createObjectURL(new Blob([blob]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      };
+      const { filename } = kind === 'pdf'
+        ? await reportsService.exportPdf(tab, exportParams)
+        : await reportsService.downloadCsv(tab, exportParams);
+      setExportSuccess(`Downloaded ${filename}`);
+      setTimeout(() => setExportSuccess(''), 4000);
     } catch (err) {
-      // Non-fatal — could show a toast but keep it simple
+      setExportError(err.message || `Could not export the ${kind.toUpperCase()}. Please try again.`);
+    } finally {
+      setExportingKind(null);
     }
   };
 
@@ -101,14 +100,39 @@ export function Reports() {
           <div className="flex items-center gap-2 flex-wrap">
             <DateRangeFilter value={range} onChange={setRange} />
             <button
-              onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors"
+              onClick={() => runExport('csv')}
+              disabled={exportingKind != null}
+              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Download size={14} /> Export CSV
+              {exportingKind === 'csv'
+                ? <Loader2 size={14} className="animate-spin" />
+                : <Download size={14} />}
+              {exportingKind === 'csv' ? 'Exporting…' : 'CSV'}
+            </button>
+            <button
+              onClick={() => runExport('pdf')}
+              disabled={exportingKind != null}
+              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md bg-accent text-white text-sm hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {exportingKind === 'pdf'
+                ? <Loader2 size={14} className="animate-spin" />
+                : <FileText size={14} />}
+              {exportingKind === 'pdf' ? 'Exporting…' : 'PDF'}
             </button>
           </div>
         }
       />
+
+      {exportError && (
+        <div role="alert" className="mb-4 rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
+          {exportError}
+        </div>
+      )}
+      {exportSuccess && (
+        <div role="status" className="mb-4 rounded-md border border-success/30 bg-success/5 px-4 py-3 text-sm text-success">
+          {exportSuccess}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-1 bg-surface-2 rounded-md p-1 mb-6 w-fit">
@@ -118,9 +142,7 @@ export function Reports() {
             onClick={() => setTab(r.key)}
             className={cn(
               'px-3 py-2 text-sm rounded min-h-[40px] transition-colors',
-              tab === r.key
-                ? 'bg-paper text-ink font-medium'
-                : 'text-muted hover:text-ink'
+              tab === r.key ? 'bg-paper text-ink font-medium' : 'text-muted hover:text-ink'
             )}
           >
             {r.label}
@@ -131,10 +153,7 @@ export function Reports() {
       {isFiltered && (
         <p className="text-xs text-muted mb-4">
           <strong className="text-ink">{reportMeta?.label}</strong> · {period}.
-          <button
-            onClick={() => setRange(ALL_TIME)}
-            className="text-accent hover:underline ml-3"
-          >
+          <button onClick={() => setRange(ALL_TIME)} className="text-accent hover:underline ml-3">
             Clear date filter
           </button>
         </p>
@@ -147,19 +166,9 @@ export function Reports() {
       ) : (
         <>
           {summary && <SummaryCards reportKey={tab} summary={summary} />}
-
-          {reportMeta?.kind === 'chart' && (
-            <CashFlowReport items={items} summary={summary} />
-          )}
-
-          {reportMeta?.kind === 'performance' && (
-            <CustomerPerformanceReport items={items} summary={summary} />
-          )}
-
-          {reportMeta?.kind === 'table' && (
-            <ReportTable reportKey={tab} items={items} />
-          )}
-
+          {reportMeta?.kind === 'chart' && <CashFlowReport items={items} />}
+          {reportMeta?.kind === 'performance' && <CustomerPerformanceReport items={items} />}
+          {reportMeta?.kind === 'table' && <ReportTable reportKey={tab} items={items} />}
           {items.length === 0 && !summary && (
             <EmptyState
               title="No data for this period"
@@ -172,7 +181,7 @@ export function Reports() {
   );
 }
 
-/* --------------------------- summary cards per report type --------------------------- */
+/* --------------------------- summary cards --------------------------- */
 
 function SummaryCards({ reportKey, summary }) {
   const cards = [];
@@ -204,7 +213,10 @@ function SummaryCards({ reportKey, summary }) {
     if (summary.customerCount != null) cards.push({ label: 'Customers', value: String(summary.customerCount) });
     if (summary.totalCreditGiven != null) cards.push({ label: 'Credit given', value: formatNaira(summary.totalCreditGiven) });
     if (summary.totalPaid != null) cards.push({ label: 'Paid', value: formatNaira(summary.totalPaid), tone: 'success' });
-    if (summary.averageRepaymentRate != null) cards.push({ label: 'Avg repayment', value: `${Math.round(summary.averageRepaymentRate * (summary.averageRepaymentRate <= 1 ? 100 : 1))}%` });
+    if (summary.averageRepaymentRate != null) cards.push({
+      label: 'Avg repayment',
+      value: `${Math.round(summary.averageRepaymentRate * (summary.averageRepaymentRate <= 1 ? 100 : 1))}%`,
+    });
   } else if (reportKey === 'cash-flow') {
     if (summary.totalCreditGiven != null) cards.push({ label: 'Credit given', value: formatNaira(summary.totalCreditGiven) });
     if (summary.totalCreditReceived != null) cards.push({ label: 'Credit received', value: formatNaira(summary.totalCreditReceived) });
@@ -216,9 +228,7 @@ function SummaryCards({ reportKey, summary }) {
 
   return (
     <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-      {cards.map((c, i) => (
-        <StatCard key={i} label={c.label} value={c.value} tone={c.tone} />
-      ))}
+      {cards.map((c, i) => <StatCard key={i} label={c.label} value={c.value} tone={c.tone} />)}
     </div>
   );
 }
@@ -290,12 +300,8 @@ function CustomerPerformanceReport({ items }) {
               const paid = p.paidInPeriod ?? p.totalPaid ?? p.paid ?? 0;
               return (
                 <tr key={p.customerId ?? p.id ?? i} className="border-b border-line last:border-0">
-                  <td className="py-3 px-5 text-ink">
-                    {p.customerName ?? p.name ?? '—'}
-                  </td>
-                  <td className="py-3 px-5 text-right tabular">
-                    {p.latestScore != null ? p.latestScore : '—'}
-                  </td>
+                  <td className="py-3 px-5 text-ink">{p.customerName ?? p.name ?? '—'}</td>
+                  <td className="py-3 px-5 text-right tabular">{p.latestScore ?? '—'}</td>
                   <td className="py-3 px-5 text-right tabular">{formatNaira(creditGiven)}</td>
                   <td className="py-3 px-5 text-right tabular text-success">{formatNaira(paid)}</td>
                   <td className="py-3 px-5 text-right tabular">
@@ -322,7 +328,6 @@ function ReportTable({ reportKey, items }) {
   const isCollections = reportKey === 'collections';
   const isPayments = reportKey === 'supplier-payments';
   const isOverdue = reportKey === 'overdue';
-  const isReceivables = reportKey === 'receivables';
   const isPayables = reportKey === 'payables';
 
   return (
