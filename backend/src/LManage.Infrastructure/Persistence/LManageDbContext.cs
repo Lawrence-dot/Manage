@@ -52,6 +52,11 @@ public sealed class LManageDbContext(
     public DbSet<AiConversation> AiConversations => Set<AiConversation>();
 
     public DbSet<AiMessage> AiMessages => Set<AiMessage>();
+    public DbSet<AiTransactionBatch> AiTransactionBatches
+    => Set<AiTransactionBatch>();
+
+    public DbSet<AiTransactionDraftItem> AiTransactionDraftItems
+        => Set<AiTransactionDraftItem>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

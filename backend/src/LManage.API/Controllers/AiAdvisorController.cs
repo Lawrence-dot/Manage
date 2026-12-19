@@ -6,6 +6,7 @@ using LManage.Application.Abstractions;
 using LManage.Application.Contracts;
 using LManage.Application.Features.AiAdvisor.Providers;
 using LManage.Application.Features.AiAdvisor.Tools;
+using LManage.Application.Features.AiAdvisor.Drafts;
 using LManage.Domain.Entities;
 using LManage.Domain.Enums;
 using LManage.Infrastructure.AI;
@@ -24,6 +25,7 @@ public sealed class AiAdvisorController(
     ICurrentBusiness current,
     IGroqChatClient groq,
     AiAdvisorToolExecutor toolExecutor,
+    IAiTransactionDraftService draftService,
     IOptions<GroqOptions> groqOptions,
     IConfiguration configuration,
     ILogger<AiAdvisorController> logger) : ControllerBase
@@ -54,10 +56,40 @@ public sealed class AiAdvisorController(
            a small business owner.
         10. When appropriate, provide practical suggestions based on the
             available records.
-        11. You are read-only. Never claim to create, update, delete,
-            reverse or record financial transactions.
-        12. Do not expose internal tool names, implementation details,
+        11. Do not expose internal tool names, implementation details,
             database identifiers or technical errors to the user.
+        12. You may help prepare transaction drafts when the appropriate
+            preparation tool is available.
+        13. Preparing a draft does not mean a transaction has been recorded.
+        14. Never claim that a transaction has been recorded until the
+            authenticated user explicitly confirms the draft.
+        15. Never attempt to confirm, execute or bypass user confirmation
+            for a financial transaction.
+        16. If transaction details are missing or a customer or supplier
+            cannot be uniquely identified, ask the user for clarification.
+        17. For multiple transactions, prepare them together as one batch
+            when the available tools support it.
+
+        TRANSACTION RECORDING INSTRUCTIONS:
+
+        - For customer credit, identify the customer using the customer lookup tool.
+        - For supplier credit, identify the supplier using the supplier lookup tool.
+        - Never guess a customer or supplier identity.
+        - If multiple matching customers or suppliers are returned, ask the user
+          to identify the correct one.
+        - If no match is found, explain that the customer or supplier could not
+          be found.
+        - Customer credit must be recorded as a receivable.
+        - Supplier credit must be recorded as a payable.
+        - Ask for missing amounts, counterparties or descriptions before preparing
+          a draft.
+        - For multiple transactions, resolve all counterparties and prepare one
+          batch containing all transactions.
+        - After preparing a draft, show the user a clear summary of every
+          transaction and ask them to confirm.
+        - Never call a tool to confirm a transaction.
+        - Only the user's explicit confirmation through the application can
+          save the transactions.
 
         Use Nigerian Naira formatting only when the business's currency
         is known to be NGN. Otherwise, do not assume a currency.
@@ -82,15 +114,22 @@ public sealed class AiAdvisorController(
 
         if (request.ConversationId.HasValue)
         {
-            conversation = await db.AiConversations
+            var existingConversation = await db.AiConversations
                 .SingleOrDefaultAsync(
                     x => x.Id == request.ConversationId.Value
                          && x.BusinessId == current.BusinessId
                          && x.UserId == current.UserId,
                     ct);
 
-            if (conversation is null)
-                return NotFound(new { message = "Conversation not found." });
+            if (existingConversation is null)
+            {
+                return NotFound(new
+                {
+                    message = "Conversation not found."
+                });
+            }
+
+            conversation = existingConversation;
         }
         else
         {
@@ -108,10 +147,8 @@ public sealed class AiAdvisorController(
 
         try
         {
-            // Keep the existing response contract's financial summary fields.
             var financialSnapshot = await GetFinancialSnapshotAsync(ct);
 
-            // Load recent conversation history for conversational continuity.
             var previousMessages = await db.AiMessages
                 .Where(x =>
                     x.BusinessId == current.BusinessId &&
@@ -150,7 +187,6 @@ public sealed class AiAdvisorController(
                 1,
                 10);
 
-            // Set Groq:EnableTools=false to test Groq without function calling.
             var toolsEnabled = configuration.GetValue<bool?>(
                 "Groq:EnableTools") ?? true;
 
@@ -175,7 +211,6 @@ public sealed class AiAdvisorController(
                 }
             }
 
-            // Execute the model's requested tools, within the configured limit.
             for (var iteration = 0; iteration < maxIterations; iteration++)
             {
                 logger.LogInformation(
@@ -200,7 +235,6 @@ public sealed class AiAdvisorController(
                 if (response.ToolCalls.Count == 0)
                     break;
 
-                // Tools should not be returned when they are disabled.
                 if (!toolsEnabled)
                 {
                     logger.LogWarning(
@@ -211,8 +245,6 @@ public sealed class AiAdvisorController(
                     break;
                 }
 
-                // Preserve the assistant's tool-call message in the conversation
-                // sent back to Groq.
                 chatMessages.Add(new GroqChatMessage
                 {
                     Role = "assistant",
@@ -229,6 +261,7 @@ public sealed class AiAdvisorController(
 
                     var toolResult = await ExecuteToolSafelyAsync(
                         toolCall,
+                        conversation.Id,
                         ct);
 
                     executedTools.Add(new
@@ -247,8 +280,6 @@ public sealed class AiAdvisorController(
                 }
             }
 
-            // If the model still requested tools after the configured limit,
-            // ask it for a final answer without giving it further tool access.
             if (toolsEnabled &&
                 response is not null &&
                 response.ToolCalls.Count > 0)
@@ -264,9 +295,6 @@ public sealed class AiAdvisorController(
                               "information already returned by the tools. Do not " +
                               "request or assume additional financial information."
                 });
-
-                logger.LogInformation(
-                    "Requesting final Groq response without tools.");
 
                 response = await groq.CompleteAsync(
                     chatMessages,
@@ -348,6 +376,7 @@ public sealed class AiAdvisorController(
 
     private async Task<object> ExecuteToolSafelyAsync(
         GroqToolCall toolCall,
+        Guid conversationId,
         CancellationToken ct)
     {
         try
@@ -377,6 +406,7 @@ public sealed class AiAdvisorController(
                 toolCall.Name,
                 arguments,
                 current.BusinessId,
+                conversationId,
                 ct);
 
             return new
@@ -459,6 +489,88 @@ public sealed class AiAdvisorController(
             payables.Sum(x => x.Outstanding()),
             overdueReceivables.Sum(x => x.Outstanding()),
             upcomingPayables.Sum(x => x.Outstanding()));
+    }
+
+    [HttpGet("drafts/{draftId:guid}")]
+    public async Task<IActionResult> GetTransactionDraft(
+        Guid draftId,
+        CancellationToken ct)
+    {
+        var draft = await draftService.GetAsync(draftId, ct);
+
+        if (draft is null)
+        {
+            return NotFound(new
+            {
+                message = "Transaction draft not found."
+            });
+        }
+
+        return Ok(draft);
+    }
+
+    [HttpPost("drafts/{draftId:guid}/confirm")]
+    public async Task<IActionResult> ConfirmTransactionDraft(
+        Guid draftId,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await draftService.ConfirmAsync(draftId, ct);
+
+            if (result.Status == "Expired")
+            {
+                return Conflict(new
+                {
+                    message = "This transaction draft has expired.",
+                    draft = result
+                });
+            }
+
+            return Ok(new
+            {
+                message = "Transactions recorded successfully.",
+                draft = result
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new
+            {
+                message = ex.Message
+            });
+        }
+    }
+
+    [HttpPost("drafts/{draftId:guid}/cancel")]
+    public async Task<IActionResult> CancelTransactionDraft(
+        Guid draftId,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await draftService.CancelAsync(draftId, ct);
+
+            return Ok(new
+            {
+                message = "Transaction draft cancelled.",
+                draft = result
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new
+            {
+                message = ex.Message
+            });
+        }
     }
 
     [HttpGet("conversations")]

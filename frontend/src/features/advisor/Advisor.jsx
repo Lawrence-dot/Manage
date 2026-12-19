@@ -1,3 +1,4 @@
+// src/features/advisor/Advisor.jsx
 import { useState, useEffect, useRef } from 'react';
 import {
   Plus, Send, MessageSquareText, ThumbsUp, ThumbsDown, Loader2,
@@ -5,13 +6,15 @@ import {
 import { Button, LoadingState } from '../../components/ui';
 import { aiAdvisorService } from '../../services/aiAdvisor';
 import { formatDate, cn } from '../../lib/utils';
+import { extractDraft } from './draftExtractor';
+import { DraftPreview } from './components/DraftPreview';
 
 const SUGGESTIONS = [
   'How much do my customers owe me?',
   'Who are my top five debtors?',
   'Which customer debts are overdue?',
-  'How much have I collected this month?',
   'How much do I owe my suppliers?',
+  'Record ₦25,000 credit for Olamide for provisions.',
   'Give me a summary of my business finances.',
 ];
 
@@ -24,7 +27,7 @@ export function Advisor() {
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [isLoadingList, setIsLoadingList] = useState(true);
   const [error, setError] = useState('');
-  const [feedbackGiven, setFeedbackGiven] = useState(null); // null | 5 | 1
+  const [feedbackGiven, setFeedbackGiven] = useState(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -56,7 +59,7 @@ export function Advisor() {
       const list = await aiAdvisorService.getConversations();
       setConversations(list);
     } catch {
-      // non-fatal — keep whatever list we had
+      // non-fatal
     }
   };
 
@@ -96,18 +99,9 @@ export function Advisor() {
     setError('');
     setIsSending(true);
     try {
-      const response = await aiAdvisorService.sendMessage(
-        message,
-        activeConversationId
-      );
+      const response = await aiAdvisorService.sendMessage(message, activeConversationId);
       setActiveConversationId(response.conversationId);
-      // Append the persisted messages returned by the API — do not
-      // optimistically append the user message or it will show twice.
-      setMessages((curr) => [
-        ...curr,
-        response.userMessage,
-        response.assistantMessage,
-      ]);
+      setMessages((curr) => [...curr, response.userMessage, response.assistantMessage]);
       setInput('');
       await refreshConversations();
     } catch (err) {
@@ -133,13 +127,11 @@ export function Advisor() {
   };
 
   const hasMessages = messages.length > 0;
-  const lastAssistantIndex = messages
-    .map((m) => m.role)
-    .lastIndexOf('assistant');
+  const lastAssistantIndex = messages.map((m) => m.role).lastIndexOf('assistant');
 
   return (
     <div className="-mx-4 sm:-mx-8 -my-6 h-[calc(100vh-4rem)] lg:h-screen flex bg-paper">
-      {/* Sidebar — conversation history */}
+      {/* Sidebar */}
       <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-white flex-col shrink-0">
         <div className="p-3 border-b border-line">
           <Button onClick={handleNewChat} className="w-full">
@@ -186,27 +178,17 @@ export function Advisor() {
       <div className="flex-1 flex flex-col min-w-0">
         <header className="border-b border-line bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span
-              className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0"
-              aria-hidden
-            >
+            <span className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0" aria-hidden>
               <MessageSquareText size={16} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
-              <h1 className="font-display text-lg text-ink leading-tight">
-                AI Debt Advisor
-              </h1>
+              <h1 className="font-display text-lg text-ink leading-tight">AI Debt Advisor</h1>
               <p className="text-xs text-muted truncate">
                 Answers grounded in your recorded transactions
               </p>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleNewChat}
-            className="md:hidden shrink-0"
-          >
+          <Button variant="outline" size="sm" onClick={handleNewChat} className="md:hidden shrink-0">
             <Plus size={14} /> New
           </Button>
         </header>
@@ -220,9 +202,21 @@ export function Advisor() {
             <EmptyState onAsk={handleSend} />
           ) : (
             <>
-              {messages.map((m, i) => (
-                <MessageBubble key={m.id ?? i} message={m} />
-              ))}
+              {messages.map((m, i) => {
+                const draftInfo =
+                  m.role === 'assistant' ? extractDraft(m) : null;
+                return (
+                  <div key={m.id ?? i}>
+                    <MessageBubble message={m} />
+                    {draftInfo && (
+                      <DraftPreview
+                        draftId={draftInfo.draftId}
+                        initialDraft={draftInfo.draft}
+                      />
+                    )}
+                  </div>
+                );
+              })}
               {isSending && <TypingIndicator />}
               {!isSending && lastAssistantIndex >= 0 && feedbackGiven == null && (
                 <FeedbackBar onRate={handleFeedback} />
@@ -235,10 +229,7 @@ export function Advisor() {
             </>
           )}
           {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger"
-            >
+            <div role="alert" className="rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
               {error}
             </div>
           )}
@@ -254,7 +245,7 @@ export function Advisor() {
               placeholder={
                 activeConversationId
                   ? 'Ask a follow-up question…'
-                  : 'Ask about your business finances…'
+                  : 'Ask about your finances or record a transaction…'
               }
               className="flex-1 h-11 px-3 rounded-md border border-line bg-white text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               aria-label="Message the AI advisor"
@@ -282,18 +273,14 @@ function EmptyState({ onAsk }) {
   return (
     <div className="max-w-2xl mx-auto py-6">
       <div className="text-center mb-8">
-        <div
-          className="mx-auto h-14 w-14 rounded-full bg-accent/10 text-accent flex items-center justify-center"
-          aria-hidden
-        >
+        <div className="mx-auto h-14 w-14 rounded-full bg-accent/10 text-accent flex items-center justify-center" aria-hidden>
           <MessageSquareText size={24} strokeWidth={1.5} />
         </div>
-        <h2 className="mt-4 font-display text-2xl text-ink">
-          Ask about your money
-        </h2>
+        <h2 className="mt-4 font-display text-2xl text-ink">Ask about your money</h2>
         <p className="mt-2 text-muted text-sm measure mx-auto">
-          The advisor answers based on the customers, suppliers, and
-          transactions you have recorded. Try one of these to get started:
+          Ask questions about your customers, suppliers, and cash. Or tell
+          the advisor to record a credit sale — you'll be able to review
+          and confirm before anything is saved.
         </p>
       </div>
       <div className="grid sm:grid-cols-2 gap-2">
@@ -309,15 +296,15 @@ function EmptyState({ onAsk }) {
         ))}
       </div>
       <p className="mt-8 text-center text-xs text-muted">
-        The advisor only reads your data — it never creates or changes records.
+        The advisor can answer questions and prepare transaction drafts.
+        Nothing is recorded until you confirm.
       </p>
     </div>
   );
 }
 
 function MessageBubble({ message }) {
-  const isUser = message.role === 'user';
-  if (isUser) {
+  if (message.role === 'user') {
     return (
       <div className="flex justify-end">
         <div className="max-w-[80%] bg-accent text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm whitespace-pre-wrap break-words">
@@ -328,10 +315,7 @@ function MessageBubble({ message }) {
   }
   return (
     <div className="flex items-start gap-2">
-      <div
-        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0 mt-0.5"
-        aria-hidden
-      >
+      <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0 mt-0.5" aria-hidden>
         <MessageSquareText size={14} strokeWidth={1.75} />
       </div>
       <div className="flex-1 min-w-0">
@@ -341,9 +325,7 @@ function MessageBubble({ message }) {
         {message.createdAtUtc && (
           <p className="text-xs text-muted mt-1 px-1">
             {formatDate(message.createdAtUtc)}
-            {message.provider && (
-              <span className="text-muted/70"> · {message.provider}</span>
-            )}
+            {message.provider && <span className="text-muted/70"> · {message.provider}</span>}
           </p>
         )}
       </div>
@@ -354,22 +336,13 @@ function MessageBubble({ message }) {
 function TypingIndicator() {
   return (
     <div className="flex items-center gap-2 text-muted text-sm">
-      <div
-        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center"
-        aria-hidden
-      >
+      <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center" aria-hidden>
         <MessageSquareText size={14} strokeWidth={1.75} />
       </div>
       <div className="flex items-center gap-1" aria-label="Thinking">
         <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" />
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
-          style={{ animationDelay: '150ms' }}
-        />
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
-          style={{ animationDelay: '300ms' }}
-        />
+        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '150ms' }} />
+        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '300ms' }} />
       </div>
     </div>
   );

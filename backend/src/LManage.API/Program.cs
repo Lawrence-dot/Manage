@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using LManage.Application.Features.AiAdvisor.Tools;
+using LManage.Application.Features.AiAdvisor.Drafts;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -63,6 +64,7 @@ builder.Services.AddProblemDetails();
 // Infrastructure and database.
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<AiAdvisorToolExecutor>();
+builder.Services.AddScoped<IAiTransactionDraftService, AiTransactionDraftService>();
 
 // JWT configuration.
 var jwt = builder.Configuration

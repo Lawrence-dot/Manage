@@ -1,6 +1,7 @@
 using LManage.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using LManage.Domain.Entities;
 
 namespace LManage.Application.Abstractions;
 
@@ -23,6 +24,10 @@ public interface IAppDbContext
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<AiConversation> AiConversations { get; }
     DbSet<AiMessage> AiMessages { get; }
+        DbSet<AiTransactionBatch> AiTransactionBatches { get; }
+
+    DbSet<AiTransactionDraftItem> AiTransactionDraftItems { get; }
+
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
