@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using LManage.Application.Features.AiAdvisor.Tools;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,6 +62,7 @@ builder.Services.AddProblemDetails();
 
 // Infrastructure and database.
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddScoped<AiAdvisorToolExecutor>();
 
 // JWT configuration.
 var jwt = builder.Configuration

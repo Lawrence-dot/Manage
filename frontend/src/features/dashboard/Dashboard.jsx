@@ -19,6 +19,7 @@ import { transactionsService } from '../../services/transactions';
 import { creditManagementService } from '../../services/creditManagement';
 import { paymentsService } from '../../services/payments';
 import { formatNaira, daysUntil } from '../../lib/utils';
+import { AiChatWidget } from './components/AIChatWidget';
 
 export function Dashboard() {
   const [range, setRange] = useState(initDateRange());
@@ -251,6 +252,9 @@ export function Dashboard() {
           supplierPayments: supplierPaymentsQ.error?.message,
         }}
       />
+
+       {/* AI chat — quick questions about the data above */}
+      <AiChatWidget />
 
       {/* Charts row 1 */}
       <section className="mt-8 grid lg:grid-cols-3 gap-4">

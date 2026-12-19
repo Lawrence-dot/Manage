@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using LManage.Infrastructure.AI;
+using LManage.Application.Features.AiAdvisor.Providers;
+using LManage.Application.Features.AiAdvisor.Tools;
+using LManage.Infrastructure.AI;
 
 namespace LManage.Infrastructure;
 
@@ -69,6 +73,16 @@ public static class DependencyInjection
 
         // Authentication service.
         services.AddScoped<IAuthService, AuthService>();
+
+        services.Configure<GroqOptions>(
+        configuration.GetSection(GroqOptions.SectionName));
+
+
+        services.AddHttpClient<IGroqChatClient, GroqChatClient>();
+
+        services.AddScoped<
+            IAiAdvisorToolDataSource,
+            EfAiAdvisorToolDataSource>();
 
         return services;
     }
