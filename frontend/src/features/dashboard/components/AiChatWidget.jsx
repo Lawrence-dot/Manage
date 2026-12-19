@@ -6,8 +6,10 @@ import {
   Send, MessageSquareText, ArrowRight, Loader2, AlertTriangle,
 } from 'lucide-react';
 import { aiAdvisorService } from '../../../services/aiAdvisor';
+import { FormattedMessage } from '../../../components/FormattedMessage';
 import { extractDraft } from '../../advisor/draftExtractor';
 import { DraftPreview } from '../../advisor/components/DraftPreview';
+import { cn } from '../../../lib/utils';
 
 const SUGGESTIONS = [
   'How much do my customers owe me?',
@@ -16,17 +18,25 @@ const SUGGESTIONS = [
   'How much do I owe my suppliers?',
 ];
 
-/** Detects language that claims a record was created. */
 function claimsConfirmation(text) {
   if (!text) return false;
-  if (text.includes('✅')) return true;
-  return /\b(confirmed and recorded|has been recorded|successfully recorded|now added|was recorded|transaction was recorded)\b/i.test(text);
+  const lower = text.toLowerCase();
+  if (
+    /(draft.*(created|prepared|pending)|pending your confirmation)/i.test(lower) &&
+    !/(has been recorded|successfully recorded|was recorded|now added to|confirmed and recorded)/i.test(lower)
+  ) {
+    return false;
+  }
+  return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded)\b/i.test(lower);
 }
 
-/** A bare confirmation word, possibly with trailing punctuation. */
 function looksLikeConfirmationWord(text) {
   const trimmed = (text || '').trim().replace(/[.!?]+$/, '');
   return /^(proceed|yes|confirm|confirm it|record|record it|do it|go ahead|ok|okay|sure)$/i.test(trimmed);
+}
+
+function mentionsDraft(text) {
+  return /(draft|pending your confirmation|confirm the transaction)/i.test(text || '');
 }
 
 export function AiChatWidget() {
@@ -45,15 +55,13 @@ export function AiChatWidget() {
     }
   }, [messages, loading]);
 
-  /** Does this conversation currently have a draft awaiting confirmation? */
   const hasPendingDraft = () =>
     messages.some((m) => {
       if (m.role !== 'assistant') return false;
       const info = extractDraft(m);
       if (!info) return false;
       const cached = queryClient.getQueryData(['ai-draft', info.draftId]);
-      const status =
-        cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
+      const status = cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
       return status === 'PendingConfirmation';
     });
 
@@ -62,7 +70,6 @@ export function AiChatWidget() {
     if (!message || loading) return;
     setError('');
 
-    // Intercept text-based confirmation when a draft is pending
     if (looksLikeConfirmationWord(message) && hasPendingDraft()) {
       setMessages((curr) => [
         ...curr,
@@ -95,6 +102,17 @@ export function AiChatWidget() {
         response.userMessage,
         response.assistantMessage,
       ]);
+
+      // Hydrate contextJson if backend omitted it from /messages
+      const hasDraft = extractDraft(response.assistantMessage);
+      if (!hasDraft && mentionsDraft(response.assistantMessage?.content)) {
+        try {
+          const conv = await aiAdvisorService.getConversation(response.conversationId);
+          if (conv?.messages?.length) {
+            setMessages(conv.messages);
+          }
+        } catch {}
+      }
     } catch (err) {
       setError(err.message || 'Could not reach the advisor. Please try again.');
     } finally {
@@ -110,7 +128,6 @@ export function AiChatWidget() {
   return (
     <section className="mt-8">
       <div className="rounded-lg border border-line bg-white overflow-hidden">
-        {/* Header */}
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-line">
           <div className="flex items-center gap-3 min-w-0">
             <span
@@ -136,7 +153,6 @@ export function AiChatWidget() {
           </Link>
         </div>
 
-        {/* Messages */}
         <div
           ref={scrollRef}
           className="px-5 py-4 max-h-[420px] overflow-y-auto space-y-4"
@@ -181,11 +197,10 @@ export function AiChatWidget() {
                   ) : (
                     <div className="flex items-start gap-2">
                       <div
-                        className={
-                          isSystem
-                            ? 'h-7 w-7 rounded-full bg-warning/10 text-warning flex items-center justify-center shrink-0 mt-0.5'
-                            : 'h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0 mt-0.5'
-                        }
+                        className={cn(
+                          'h-7 w-7 rounded-full flex items-center justify-center shrink-0 mt-0.5',
+                          isSystem ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
+                        )}
                         aria-hidden
                       >
                         {isSystem
@@ -194,13 +209,14 @@ export function AiChatWidget() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div
-                          className={
+                          className={cn(
+                            'rounded-lg rounded-tl-sm px-4 py-2.5',
                             isSystem
-                              ? 'bg-warning/5 border border-warning/30 rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words'
-                              : 'bg-surface rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words'
-                          }
+                              ? 'bg-warning/5 border border-warning/30'
+                              : 'bg-surface'
+                          )}
                         >
-                          {m.content}
+                          <FormattedMessage content={m.content} />
                         </div>
                       </div>
                     </div>
@@ -249,7 +265,6 @@ export function AiChatWidget() {
           )}
         </div>
 
-        {/* Composer */}
         <div className="border-t border-line px-3 py-3">
           {error && (
             <p className="text-xs text-danger mb-2 px-1" role="alert">

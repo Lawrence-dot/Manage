@@ -670,6 +670,7 @@ public sealed class AiAdvisorController(
         return NoContent();
     }
 
+
     private static AdvisorMessageResponse ToMessage(AiMessage message)
     {
         return new AdvisorMessageResponse(
@@ -677,7 +678,8 @@ public sealed class AiAdvisorController(
             message.Role,
             message.Content,
             message.Provider,
-            message.CreatedAtUtc);
+            message.CreatedAtUtc,
+            message.ContextJson);
     }
 
     private sealed record FinancialSnapshot(

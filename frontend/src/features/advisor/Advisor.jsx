@@ -5,6 +5,7 @@ import {
   Plus, Send, MessageSquareText, ThumbsUp, ThumbsDown, Loader2, AlertTriangle,
 } from 'lucide-react';
 import { Button, LoadingState } from '../../components/ui';
+import { FormattedMessage } from '../../components/FormattedMessage';
 import { aiAdvisorService } from '../../services/aiAdvisor';
 import { formatDate, cn } from '../../lib/utils';
 import { extractDraft } from './draftExtractor';
@@ -19,17 +20,27 @@ const SUGGESTIONS = [
   'Give me a summary of my business finances.',
 ];
 
-/** Detects language that claims a record was created. */
+/** Only true if text claims a record was actually created/recorded. */
 function claimsConfirmation(text) {
   if (!text) return false;
-  if (text.includes('✅')) return true;
-  return /\b(confirmed and recorded|has been recorded|successfully recorded|now added|was recorded|transaction was recorded)\b/i.test(text);
+  const lower = text.toLowerCase();
+  // Ignore "draft has been created / pending confirmation"
+  if (
+    /(draft.*(created|prepared|pending)|pending your confirmation)/i.test(lower) &&
+    !/(has been recorded|successfully recorded|was recorded|now added to|confirmed and recorded)/i.test(lower)
+  ) {
+    return false;
+  }
+  return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded)\b/i.test(lower);
 }
 
-/** A bare confirmation word, possibly with trailing punctuation. */
 function looksLikeConfirmationWord(text) {
   const trimmed = (text || '').trim().replace(/[.!?]+$/, '');
   return /^(proceed|yes|confirm|confirm it|record|record it|do it|go ahead|ok|okay|sure)$/i.test(trimmed);
+}
+
+function mentionsDraft(text) {
+  return /(draft|pending your confirmation|confirm the transaction)/i.test(text || '');
 }
 
 export function Advisor() {
@@ -73,9 +84,7 @@ export function Advisor() {
     try {
       const list = await aiAdvisorService.getConversations();
       setConversations(list);
-    } catch {
-      // non-fatal
-    }
+    } catch {}
   };
 
   const handleNewChat = () => {
@@ -108,15 +117,13 @@ export function Advisor() {
     }
   };
 
-  /** Does this conversation currently have a draft awaiting confirmation? */
   const hasPendingDraft = () =>
     messages.some((m) => {
       if (m.role !== 'assistant') return false;
       const info = extractDraft(m);
       if (!info) return false;
       const cached = queryClient.getQueryData(['ai-draft', info.draftId]);
-      const status =
-        cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
+      const status = cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
       return status === 'PendingConfirmation';
     });
 
@@ -125,9 +132,6 @@ export function Advisor() {
     if (!message || isSending) return;
     setError('');
 
-    // Intercept "proceed"/"yes"/"confirm" typed as text when a draft is
-    // pending. The LLM otherwise hallucinates "confirmed and recorded"
-    // without a call to POST /drafts/{id}/confirm.
     if (looksLikeConfirmationWord(message) && hasPendingDraft()) {
       setMessages((curr) => [
         ...curr,
@@ -154,9 +158,24 @@ export function Advisor() {
     try {
       const response = await aiAdvisorService.sendMessage(message, activeConversationId);
       setActiveConversationId(response.conversationId);
-      setMessages((curr) => [...curr, response.userMessage, response.assistantMessage]);
+      const newMessages = [...messages, response.userMessage, response.assistantMessage];
+      setMessages(newMessages);
       setInput('');
       await refreshConversations();
+
+      // If assistant message mentions a draft but has no contextJson/draftId,
+      // re-fetch the conversation to hydrate contextJson from DB.
+      const hasDraft = extractDraft(response.assistantMessage);
+      if (!hasDraft && mentionsDraft(response.assistantMessage?.content)) {
+        try {
+          const conv = await aiAdvisorService.getConversation(response.conversationId);
+          if (conv?.messages?.length) {
+            setMessages(conv.messages);
+          }
+        } catch {
+          // non-fatal
+        }
+      }
     } catch (err) {
       setError(err.message || 'Unable to send your message. Please try again.');
     } finally {
@@ -184,7 +203,6 @@ export function Advisor() {
 
   return (
     <div className="-mx-4 sm:-mx-8 -my-6 h-[calc(100vh-4rem)] lg:h-screen flex bg-paper">
-      {/* Sidebar — conversation history */}
       <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-white flex-col shrink-0">
         <div className="p-3 border-b border-line">
           <Button onClick={handleNewChat} className="w-full">
@@ -211,9 +229,7 @@ export function Advisor() {
                       : 'text-muted hover:text-ink hover:bg-surface'
                   )}
                 >
-                  <p className="text-sm truncate">
-                    {conv.title || 'Untitled conversation'}
-                  </p>
+                  <p className="text-sm truncate">{conv.title || 'Untitled conversation'}</p>
                   <p className="text-xs text-muted mt-0.5 truncate">
                     {formatDate(conv.updatedAtUtc ?? conv.createdAtUtc)}
                     {conv.messageCount != null && (
@@ -227,7 +243,6 @@ export function Advisor() {
         </div>
       </aside>
 
-      {/* Chat area */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="border-b border-line bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -238,20 +253,13 @@ export function Advisor() {
               <MessageSquareText size={16} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
-              <h1 className="font-display text-lg text-ink leading-tight">
-                AI Debt Advisor
-              </h1>
+              <h1 className="font-display text-lg text-ink leading-tight">AI Debt Advisor</h1>
               <p className="text-xs text-muted truncate">
                 Answers grounded in your recorded transactions
               </p>
             </div>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleNewChat}
-            className="md:hidden shrink-0"
-          >
+          <Button variant="outline" size="sm" onClick={handleNewChat} className="md:hidden shrink-0">
             <Plus size={14} /> New
           </Button>
         </header>
@@ -266,8 +274,7 @@ export function Advisor() {
           ) : (
             <>
               {messages.map((m, i) => {
-                const draftInfo =
-                  m.role === 'assistant' ? extractDraft(m) : null;
+                const draftInfo = m.role === 'assistant' ? extractDraft(m) : null;
                 const isHallucination =
                   m.role === 'assistant' &&
                   !draftInfo &&
@@ -360,9 +367,7 @@ function EmptyState({ onAsk }) {
         >
           <MessageSquareText size={24} strokeWidth={1.5} />
         </div>
-        <h2 className="mt-4 font-display text-2xl text-ink">
-          Ask about your money
-        </h2>
+        <h2 className="mt-4 font-display text-2xl text-ink">Ask about your money</h2>
         <p className="mt-2 text-muted text-sm measure mx-auto">
           Ask questions about your customers, suppliers, and cash. Or tell
           the advisor to record a credit sale — you'll be able to review
@@ -406,9 +411,7 @@ function MessageBubble({ message }) {
       <div
         className={cn(
           'h-7 w-7 rounded-full flex items-center justify-center shrink-0 mt-0.5',
-          isSystem
-            ? 'bg-warning/10 text-warning'
-            : 'bg-accent/10 text-accent'
+          isSystem ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
         )}
         aria-hidden
       >
@@ -419,11 +422,11 @@ function MessageBubble({ message }) {
       <div className="flex-1 min-w-0">
         <div
           className={cn(
-            'rounded-lg rounded-tl-sm px-4 py-2.5 text-sm text-ink whitespace-pre-wrap break-words',
+            'rounded-lg rounded-tl-sm px-4 py-2.5',
             isSystem ? 'bg-warning/5 border border-warning/30' : 'bg-surface'
           )}
         >
-          {message.content}
+          <FormattedMessage content={message.content} />
         </div>
         {message.createdAtUtc && !isSystem && (
           <p className="text-xs text-muted mt-1 px-1">
@@ -441,22 +444,13 @@ function MessageBubble({ message }) {
 function TypingIndicator() {
   return (
     <div className="flex items-center gap-2 text-muted text-sm">
-      <div
-        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center"
-        aria-hidden
-      >
+      <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center" aria-hidden>
         <MessageSquareText size={14} strokeWidth={1.75} />
       </div>
       <div className="flex items-center gap-1" aria-label="Thinking">
         <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" />
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
-          style={{ animationDelay: '150ms' }}
-        />
-        <span
-          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
-          style={{ animationDelay: '300ms' }}
-        />
+        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '150ms' }} />
+        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '300ms' }} />
       </div>
     </div>
   );

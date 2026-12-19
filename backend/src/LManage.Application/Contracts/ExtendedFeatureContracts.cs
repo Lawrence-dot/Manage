@@ -135,7 +135,13 @@ public sealed class AdvisorFeedbackRequest
     [Range(1, 5)] public int Rating { get; init; }
     [StringLength(1000)] public string? Comment { get; init; }
 }
-public sealed record AdvisorMessageResponse(Guid Id, string Role, string Content, string Provider, DateTime CreatedAtUtc);
+public sealed record AdvisorMessageResponse(
+    Guid Id,
+    string Role,
+    string Content,
+    string Provider,
+    DateTime CreatedAtUtc,
+    string? ContextJson);
 public sealed record AdvisorConversationSummary(Guid Id, string Title, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, int MessageCount);
 public sealed record AdvisorConversationResponse(Guid Id, string Title, DateTime CreatedAtUtc, IReadOnlyList<AdvisorMessageResponse> Messages);
 public sealed record AdvisorAnswerResponse(Guid ConversationId, AdvisorMessageResponse UserMessage,
