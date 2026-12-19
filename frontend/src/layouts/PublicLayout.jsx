@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { Button } from '../components/ui';
+import { Logo } from '../components/Logo';
 import { useAuth } from '../contexts/AuthContext';
 
 export function PublicLayout() {
@@ -21,9 +22,14 @@ export function PublicLayout() {
     <div className="min-h-screen flex flex-col bg-paper">
       <header className="sticky top-0 z-40 bg-paper/90 backdrop-blur border-b border-line">
         <div className="mx-auto max-w-page px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-baseline gap-1.5">
-            <span className="font-display text-xl text-ink">LManage</span>
+          <Link
+            to="/"
+            className="flex items-center"
+            aria-label="LManage home"
+          >
+            <Logo variant="full" className="h-7 w-auto" />
           </Link>
+
           <nav className="hidden md:flex items-center gap-8" aria-label="Primary">
             {links.map((l) => (
               <a
@@ -35,6 +41,7 @@ export function PublicLayout() {
               </a>
             ))}
           </nav>
+
           <div className="hidden md:flex items-center gap-2">
             {isAuthenticated ? (
               <Link to="/app">
@@ -51,6 +58,7 @@ export function PublicLayout() {
               </>
             )}
           </div>
+
           <button
             className="md:hidden p-2 -mr-2 text-ink"
             onClick={() => setOpen(!open)}
@@ -60,6 +68,7 @@ export function PublicLayout() {
             {open ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>
+
         {open && (
           <div className="md:hidden border-t border-line px-4 py-4 space-y-2">
             {links.map((l) => (
@@ -106,8 +115,8 @@ function Footer() {
     <footer className="border-t border-line bg-surface">
       <div className="mx-auto max-w-page px-4 sm:px-6 py-12 grid gap-8 md:grid-cols-4">
         <div className="md:col-span-2">
-          <span className="font-display text-xl text-ink">LManage</span>
-          <p className="mt-2 text-sm text-muted max-w-xs">
+          <Logo variant="full" className="h-7 w-auto" />
+          <p className="mt-3 text-sm text-muted max-w-xs">
             A simple record-keeping tool for traders who sell on credit and
             buy on credit.
           </p>

@@ -1,18 +1,16 @@
 // src/services/repayments.js
-import { db, uid } from './store';
+import { paymentsService } from './payments';
+import { debtTransactionsService } from './debtTransactions';
 
 export const repaymentsService = {
-  list: async () => [...db.repayments],
-  record: async ({ transactionId, amount, note = '' }) => {
-    const rep = {
-      id: uid('rep'),
-      transactionId,
-      amount,
-      date: new Date().toISOString().slice(0, 10),
-      note,
-    };
-    db.repayments.push(rep);
-    return rep;
+  list: async () => {
+    const { items } = await paymentsService.list({ page: 1, pageSize: 100 });
+    return items;
   },
-  forTransaction: (txnId) => db.repayments.filter((r) => r.transactionId === txnId),
-};
+  record: ({ transactionId, amount, note, paidAtUtc }) =>
+    debtTransactionsService.recordPayment(transactionId, { amount, note, paidAtUtc }),
+  forTransaction: async (txnId) => {
+    const { items } = await paymentsService.list({ page: 1, pageSize: 100 });
+    return items.filter((p) => p.transactionId === txnId);
+  },
+}; 

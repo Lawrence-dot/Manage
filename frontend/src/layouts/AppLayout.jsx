@@ -1,5 +1,5 @@
 // src/layouts/AppLayout.jsx
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Truck, ArrowLeftRight, CreditCard, CalendarClock,
@@ -8,6 +8,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { notificationsService } from '../services/notifications';
 import { useAuth } from '../contexts/AuthContext';
+import { Logo } from '../components/Logo';
 import { cn } from '../lib/utils';
 
 const nav = [
@@ -43,13 +44,26 @@ export function AppLayout() {
 
   const { data: notifications = [] } = useQuery({
     queryKey: ['notifications'],
-    queryFn: notificationsService.list,
+    queryFn: () => notificationsService.list(),
   });
   const unread = notifications.length;
-
   const initials = getInitials(user?.fullName);
 
+  // Lock body scroll + Escape to close while the mobile drawer is open
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape') setMobileOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [mobileOpen]);
+
   const handleLogout = async () => {
+    setMobileOpen(false);
     await logout();
     navigate('/signin', { replace: true });
   };
@@ -57,9 +71,13 @@ export function AppLayout() {
   return (
     <div className="min-h-screen bg-surface flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-64 flex-col bg-paper border-r border-line fixed inset-y-0">
-        <Link to="/app" className="h-16 flex items-center px-6 border-b border-line">
-          <span className="font-display text-xl text-ink">LManage</span>
+      <aside className="hidden lg:flex w-64 flex-col bg-white border-r border-line fixed inset-y-0">
+        <Link
+          to="/app"
+          className="h-16 flex items-center px-6 border-b border-line"
+          aria-label="LManage dashboard"
+        >
+          <Logo variant="full" className="h-7 w-auto" />
         </Link>
 
         <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5" aria-label="Main">
@@ -115,17 +133,30 @@ export function AppLayout() {
         </div>
       </aside>
 
-      {/* Mobile sidebar */}
+      {/* Mobile sidebar — opaque background, backdrop below, body scroll locked */}
       {mobileOpen && (
         <>
           <div
-            className="lg:hidden fixed inset-0 z-40 bg-ink/40"
+            className="lg:hidden fixed inset-0 z-40"
+            style={{ backgroundColor: 'rgba(20, 24, 31, 0.5)' }}
             onClick={() => setMobileOpen(false)}
-            aria-hidden
+            aria-hidden="true"
           />
-          <aside className="lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-paper flex flex-col">
-            <div className="h-16 flex items-center justify-between px-6 border-b border-line">
-              <span className="font-display text-xl text-ink">LManage</span>
+          <aside
+            className="lg:hidden fixed inset-y-0 left-0 z-50 w-72 flex flex-col shadow-2xl bg-white"
+            style={{ backgroundColor: '#ffffff' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+          >
+            <div className="h-16 flex items-center justify-between px-6 border-b border-line bg-white">
+              <Link
+                to="/app"
+                onClick={() => setMobileOpen(false)}
+                aria-label="LManage dashboard"
+              >
+                <Logo variant="full" className="h-7 w-auto" />
+              </Link>
               <button
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close menu"
@@ -135,7 +166,7 @@ export function AppLayout() {
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">
+            <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5 bg-white">
               {nav.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
@@ -162,7 +193,7 @@ export function AppLayout() {
               ))}
             </nav>
 
-            <div className="border-t border-line p-3">
+            <div className="border-t border-line p-3 bg-white">
               <div className="flex items-center gap-3 px-3 py-2">
                 <div
                   className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center text-sm font-medium shrink-0"
@@ -193,7 +224,7 @@ export function AppLayout() {
 
       {/* Main */}
       <div className="flex-1 lg:ml-64 min-w-0">
-        <header className="lg:hidden sticky top-0 z-30 bg-paper border-b border-line h-16 flex items-center justify-between px-4">
+        <header className="lg:hidden sticky top-0 z-30 bg-white border-b border-line h-16 flex items-center justify-between px-4">
           <button
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
@@ -201,7 +232,9 @@ export function AppLayout() {
           >
             <Menu size={20} />
           </button>
-          <span className="font-display text-lg text-ink">LManage</span>
+          <Link to="/app" aria-label="LManage dashboard">
+            <Logo variant="icon" className="h-7 w-7" />
+          </Link>
           <Link
             to="/app/notifications"
             className="relative p-2 -mr-2"

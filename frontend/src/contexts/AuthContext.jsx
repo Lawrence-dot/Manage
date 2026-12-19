@@ -1,10 +1,18 @@
-// src/contexts/AuthContext.jsx
+
 import {
-  createContext, useCallback, useContext, useEffect,
-  useMemo, useState,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
 } from 'react';
 import { authService } from '../services/auth';
-import { tokenStore, setOnUnauthorized, setOnTokenRefreshed } from '../lib/api';
+import {
+  tokenStore,
+  setOnUnauthorized,
+  setOnTokenRefreshed,
+} from '../lib/api';
 
 const AuthContext = createContext(null);
 
@@ -22,6 +30,7 @@ export function AuthProvider({ children }) {
 
     setOnUnauthorized(() => {
       if (!active) return;
+
       tokenStore.clear();
       setAccessToken(null);
       setUser(null);
@@ -30,10 +39,17 @@ export function AuthProvider({ children }) {
     (async () => {
       try {
         const data = await authService.refresh();
+
         if (!active) return;
-        tokenStore.set(data.accessToken);
-        setAccessToken(data.accessToken);
-        setUser(data.user);
+
+        if (data?.accessToken) {
+          tokenStore.set(data.accessToken);
+          setAccessToken(data.accessToken);
+        }
+
+        if (data?.user) {
+          setUser(data.user);
+        }
       } catch {
         // No valid session — expected for first-time visitors.
       } finally {
@@ -41,22 +57,48 @@ export function AuthProvider({ children }) {
       }
     })();
 
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   const register = useCallback(async (values) => {
     const data = await authService.register(values);
+
+    if (data && 'succeeded' in data && data.succeeded === false) {
+      throw new Error(data.message || 'Registration failed.');
+    }
+
+    if (!data?.accessToken || !data?.user) {
+      throw new Error(
+        data?.message || 'Unexpected response from server.'
+      );
+    }
+
     tokenStore.set(data.accessToken);
     setAccessToken(data.accessToken);
     setUser(data.user);
+
     return data;
   }, []);
 
   const login = useCallback(async (values) => {
     const data = await authService.login(values);
+
+    if (data && 'succeeded' in data && data.succeeded === false) {
+      throw new Error(data.message || 'Sign in failed.');
+    }
+
+    if (!data?.accessToken || !data?.user) {
+      throw new Error(
+        data?.message || 'Unexpected response from server.'
+      );
+    }
+
     tokenStore.set(data.accessToken);
     setAccessToken(data.accessToken);
     setUser(data.user);
+
     return data;
   }, []);
 
@@ -64,12 +106,27 @@ export function AuthProvider({ children }) {
     try {
       await authService.logout();
     } catch {
-      // Even if the server rejects, we clear local state.
+      // Clear local state even if the server rejects.
     }
+
     tokenStore.clear();
     setAccessToken(null);
     setUser(null);
   }, []);
+
+  const requestVerification = useCallback(
+    (email) => authService.requestVerification(email),
+    []
+  );
+
+  const confirmEmail = useCallback(
+    (email, verificationCode) =>
+      authService.confirmEmail({
+        email,
+        verificationCode,
+      }),
+    []
+  );
 
   const value = useMemo(
     () => ({
@@ -80,15 +137,34 @@ export function AuthProvider({ children }) {
       register,
       login,
       logout,
+      requestVerification,
+      confirmEmail,
     }),
-    [user, accessToken, isLoading, register, login, logout]
+    [
+      user,
+      accessToken,
+      isLoading,
+      register,
+      login,
+      logout,
+      requestVerification,
+      confirmEmail,
+    ]
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
+
+  if (!ctx) {
+    throw new Error('useAuth must be used inside <AuthProvider>');
+  }
+
   return ctx;
 }

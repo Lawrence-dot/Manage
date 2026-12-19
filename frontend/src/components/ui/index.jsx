@@ -6,6 +6,9 @@ export { Status } from './Status';
 export { ConfirmDialog } from './ConfirmDialog';
 export { Dropdown } from './Dropdown';
 export { SearchInput } from './SearchInput';
+export { OtpInput } from './OtpInput';  
+export { AnimatedCounter } from './AnimatedCounter';
+export { Reveal, RevealList, RevealItem } from './Reveal';
 
 import { cn } from '../../lib/utils';
 

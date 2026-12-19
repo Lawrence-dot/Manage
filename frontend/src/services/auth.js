@@ -1,20 +1,55 @@
-// src/services/auth.js
-import { api } from '../lib/api';
+
+import api from '../lib/api';
 
 export const authService = {
-  register: async (payload) => {
-    const { data } = await api.post('/auth/register', payload, { _skipAuth: true });
-    return data;
+  requestVerification: async (email) => {
+    const response = await api.post(
+      '/auth/registration/request-verification',
+      { email }
+    );
+
+    return response.data;
   },
-  login: async (payload) => {
-    const { data } = await api.post('/auth/login', payload, { _skipAuth: true });
-    return data;
+
+  confirmEmail: async ({ email, verificationCode }) => {
+    const response = await api.post(
+      '/auth/registration/confirm-email',
+      {
+        email,
+        verificationCode,
+      }
+    );
+
+    return response.data;
   },
+
+  register: async (values) => {
+    const response = await api.post(
+      '/auth/register',
+      values
+    );
+
+    return response.data;
+  },
+
+  login: async (values) => {
+    const response = await api.post(
+      '/auth/login',
+      values
+    );
+
+    return response.data;
+  },
+
   refresh: async () => {
-    const { data } = await api.post('/auth/refresh', null, { _skipAuth: true });
-    return data;
+    const response = await api.post('/auth/refresh');
+
+    return response.data;
   },
+
   logout: async () => {
-    await api.post('/auth/logout', null, { _skipAuth: true });
+    const response = await api.post('/auth/logout');
+
+    return response.data;
   },
 };

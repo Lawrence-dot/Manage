@@ -1,6 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup><RootNamespace>LManage.API</RootNamespace></PropertyGroup>
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><RootNamespace>LManage.API</RootNamespace>  <UserSecretsId>652fcfdc-2d32-45cb-bab3-39a89fbd99f5</UserSecretsId>
+  </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <ProjectReference Include="..\LManage.Application\LManage.Application.csproj" />
     <ProjectReference Include="..\LManage.Infrastructure\LManage.Infrastructure.csproj" />

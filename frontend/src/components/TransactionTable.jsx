@@ -1,11 +1,20 @@
+// src/components/TransactionTable.jsx
 import { Link } from 'react-router-dom';
 import { Status } from './ui';
 import { formatNaira, formatDate, relativeDue, daysUntil } from '../lib/utils';
 
-export function TransactionTable({ rows, showCustomer = true, showSupplier = false }) {
+export function TransactionTable({
+  rows,
+  showCustomer = true,
+  showSupplier = false,
+  onRecordPayment,
+}) {
+  const hasActions = typeof onRecordPayment === 'function';
+
   if (!rows.length) {
     return <p className="text-sm text-muted py-8 text-center">No transactions yet.</p>;
   }
+
   return (
     <div className="overflow-x-auto -mx-5 px-5">
       <table className="w-full text-sm min-w-[640px]">
@@ -18,7 +27,8 @@ export function TransactionTable({ rows, showCustomer = true, showSupplier = fal
             <th className="py-2 pr-4 font-medium text-right">Paid</th>
             <th className="py-2 pr-4 font-medium text-right">Remaining</th>
             <th className="py-2 pr-4 font-medium">Due</th>
-            <th className="py-2 font-medium">Status</th>
+            <th className="py-2 pr-4 font-medium">Status</th>
+            {hasActions && <th className="py-2 font-medium text-right">Actions</th>}
           </tr>
         </thead>
         <tbody>
@@ -33,27 +43,58 @@ export function TransactionTable({ rows, showCustomer = true, showSupplier = fal
                 {showCustomer && (
                   <td className="py-3 pr-4">
                     {t.customerName ? (
-                      <Link to={`/app/customers/${t.customerId}`} className="text-accent hover:underline">{t.customerName}</Link>
-                    ) : '-'}
+                      <Link
+                        to={`/app/customers/${t.customerId}`}
+                        className="text-accent hover:underline"
+                      >
+                        {t.customerName}
+                      </Link>
+                    ) : '—'}
                   </td>
                 )}
                 {showSupplier && (
                   <td className="py-3 pr-4">
                     {t.supplierName ? (
-                      <Link to={`/app/suppliers/${t.supplierId}`} className="text-accent hover:underline">{t.supplierName}</Link>
-                    ) : '-'}
+                      <Link
+                        to={`/app/suppliers/${t.supplierId}`}
+                        className="text-accent hover:underline"
+                      >
+                        {t.supplierName}
+                      </Link>
+                    ) : '—'}
                   </td>
                 )}
                 <td className="py-3 pr-4 text-right tabular">{formatNaira(t.amount)}</td>
-                <td className="py-3 pr-4 text-right tabular text-muted">{formatNaira(t.paidAmount || 0)}</td>
-                <td className="py-3 pr-4 text-right tabular font-medium">{formatNaira(remaining)}</td>
-                <td className="py-3 pr-4 text-muted text-xs">{formatDate(t.dueDate)}</td>
-                <td className="py-3">
-                  {paid ? <Status tone="paid">Paid</Status> :
-                   overdue ? <Status tone="overdue">{relativeDue(t.dueDate)}</Status> :
-                   (t.paidAmount > 0) ? <Status tone="partial">Partial</Status> :
-                   <Status tone="upcoming">Open</Status>}
+                <td className="py-3 pr-4 text-right tabular text-muted">
+                  {formatNaira(t.paidAmount || 0)}
                 </td>
+                <td className="py-3 pr-4 text-right tabular font-medium">
+                  {formatNaira(remaining)}
+                </td>
+                <td className="py-3 pr-4 text-muted text-xs">{formatDate(t.dueDate)}</td>
+                <td className="py-3 pr-4">
+                  {paid ? (
+                    <Status tone="paid">Paid</Status>
+                  ) : overdue ? (
+                    <Status tone="overdue">{relativeDue(t.dueDate)}</Status>
+                  ) : t.paidAmount > 0 ? (
+                    <Status tone="partial">Partial</Status>
+                  ) : (
+                    <Status tone="upcoming">Open</Status>
+                  )}
+                </td>
+                {hasActions && (
+                  <td className="py-3 text-right">
+                    {!paid && (
+                      <button
+                        onClick={() => onRecordPayment(t)}
+                        className="text-xs text-accent hover:underline"
+                      >
+                        Record payment
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             );
           })}

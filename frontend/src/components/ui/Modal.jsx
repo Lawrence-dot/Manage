@@ -22,7 +22,7 @@ export function Modal({ open, onClose, title, description, children, size = 'md'
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/40"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink"
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
           onClick={onClose}
@@ -30,7 +30,7 @@ export function Modal({ open, onClose, title, description, children, size = 'md'
         >
           <motion.div
             className={cn(
-              'w-full bg-paper rounded-t-lg sm:rounded-lg shadow-xl max-h-[92vh] overflow-y-auto',
+              'w-full bg-white rounded-t-lg sm:rounded-lg shadow-xl max-h-[92vh] overflow-y-auto',
               sizes[size]
             )}
             initial={{ y: 16, opacity: 0 }}
