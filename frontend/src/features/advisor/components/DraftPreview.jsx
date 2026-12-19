@@ -1,65 +1,69 @@
+// src/features/advisor/components/DraftPreview.jsx
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { aiAdvisorService } from '../../../services/aiAdvisor';
 import { TransactionDraftCard } from './TransactionDraftCard';
+import { normalizeDraft } from '../draftExtractor';
 
 export function DraftPreview({ draftId, initialDraft = null, compact = false }) {
   const queryClient = useQueryClient();
 
-  // Fetch the full draft if we don't have it, or refresh to get current status.
-  // initialData avoids a loading flash on the very first render.
   const draftQ = useQuery({
     queryKey: ['ai-draft', draftId],
-    queryFn: () => aiAdvisorService.getDraft(draftId),
-    initialData: initialDraft || undefined,
-    // Refetch on mount + after mutations so the displayed status is current.
+    queryFn: async () => normalizeDraft(await aiAdvisorService.getDraft(draftId)),
+    initialData: initialDraft ? normalizeDraft(initialDraft) : undefined,
     staleTime: 0,
-    retry: (failureCount, error) => {
-      // Don't retry 404 — the draft may be gone
-      if (error?.status === 404) return false;
-      return failureCount < 2;
-    },
+    retry: (failureCount, error) => (error?.status === 404 ? false : failureCount < 1),
   });
+
+  const mergeUpdate = (data) => {
+    const current = queryClient.getQueryData(['ai-draft', draftId]) || initialDraft;
+    const merged = data && typeof data === 'object'
+      ? normalizeDraft({ ...(current || {}), ...data, draftId })
+      : normalizeDraft(current);
+    queryClient.setQueryData(['ai-draft', draftId], merged);
+    queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
+    queryClient.invalidateQueries(); // refresh Dashboard/Debts/Customers/etc.
+  };
 
   const confirmMutation = useMutation({
     mutationFn: () => aiAdvisorService.confirmDraft(draftId),
-    onSuccess: (data) => {
-      // If the response contains the updated draft, use it immediately
-      if (data && typeof data === 'object' && (data.draftId || data.status)) {
-        queryClient.setQueryData(['ai-draft', draftId], data);
-      }
-      // Refetch to be sure
-      queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
-      // Refresh all financial data — new transactions were recorded
-      queryClient.invalidateQueries();
-    },
+    onSuccess: (data) => mergeUpdate(data),
     onError: (err) => {
-      // On 409 (expired / already confirmed), refresh so the UI shows reality
-      if (err?.status === 409) {
-        queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
-      }
+      if (err?.status === 409) queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
     },
   });
 
   const cancelMutation = useMutation({
     mutationFn: () => aiAdvisorService.cancelDraft(draftId),
-    onSuccess: (data) => {
-      if (data && typeof data === 'object' && (data.draftId || data.status)) {
-        queryClient.setQueryData(['ai-draft', draftId], data);
-      }
-      queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
-    },
+    onSuccess: (data) => mergeUpdate(data),
     onError: (err) => {
-      if (err?.status === 409) {
-        queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
-      }
+      if (err?.status === 409) queryClient.invalidateQueries({ queryKey: ['ai-draft', draftId] });
     },
   });
 
-  const draft = draftQ.data ?? initialDraft;
-  if (!draft) return null;
+  const draft = draftQ.data ?? (initialDraft ? normalizeDraft(initialDraft) : null);
+
+  if (!draft) {
+    if (draftQ.isLoading) {
+      return (
+        <div className="mt-3 pl-9">
+          <div className="rounded-lg border border-line bg-white p-3 text-xs text-muted">
+            Loading draft…
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="mt-3 pl-9">
+        <div className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-xs text-danger">
+          Draft {draftId} could not be loaded.
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="mt-3 pl-9"> {/* indent to align with message bubble */}
+    <div className="mt-3 pl-9">
       <TransactionDraftCard
         draft={draft}
         onConfirm={() => confirmMutation.mutate()}

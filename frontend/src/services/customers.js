@@ -1,3 +1,4 @@
+// src/services/customers.js
 import { api } from '../lib/api';
 
 const normalize = (c) => c ? {
@@ -11,11 +12,45 @@ const normalize = (c) => c ? {
 } : null;
 
 export const customersService = {
-  list: async (search) => {
-    const { data } = await api.get('/customers', search ? { params: { search } } : undefined);
-    const items = Array.isArray(data) ? data : (data?.items || []);
-    return items.map(normalize);
+  /**
+   * @param {string | {
+   *   search?: string,
+   *   fromUtc?: string,
+   *   toUtc?: string,
+   *   profileType?: 'permanent' | 'oneTime',
+   *   page?: number,
+   *   pageSize?: number,
+   *   sort?: 'name' | 'outstanding' | 'lastActivity',
+   *   onlyWithActivityInPeriod?: boolean,
+   * }} params
+   */
+  list: async (params) => {
+    // Support legacy `list('search string')` signature.
+    if (typeof params === 'string') params = { search: params };
+    params = params || {};
+
+    const query = {};
+    if (params.search) query.search = params.search;
+    if (params.fromUtc) query.fromUtc = params.fromUtc;
+    if (params.toUtc) query.toUtc = params.toUtc;
+    if (params.profileType) query.profileType = params.profileType;
+    if (params.page) query.page = params.page;
+    if (params.pageSize) query.pageSize = params.pageSize;
+    if (params.sort) query.sort = params.sort;
+    if (params.onlyWithActivityInPeriod !== undefined) {
+      query.onlyWithActivityInPeriod = params.onlyWithActivityInPeriod;
+    }
+
+    const { data } = await api.get(
+      '/customers',
+      Object.keys(query).length > 0 ? { params: query } : undefined
+    );
+
+    // Handle both response shapes: bare array (legacy) and paginated envelope
+    const rawItems = Array.isArray(data) ? data : (data?.items || []);
+    return rawItems.map(normalize);
   },
+
   get: async (id) => normalize((await api.get(`/customers/${id}`)).data),
   create: async ({ name, phone, permanent = true, creditLimit = null, notes = null }) => {
     const { data } = await api.post('/customers', {
@@ -38,7 +73,10 @@ export const customersService = {
   convertToPermanent: async (id) => normalize((await api.post(`/customers/${id}/convert`)).data),
   transactions: async (id, params = {}) => {
     const { data } = await api.get(`/customers/${id}/transactions`, { params });
-    return { items: Array.isArray(data) ? data : (data?.items || []), totalCount: data?.totalCount ?? 0 };
+    return {
+      items: Array.isArray(data) ? data : (data?.items || []),
+      totalCount: data?.totalCount ?? 0,
+    };
   },
   creditScore: async (id) => (await api.get(`/customers/${id}/credit-score`)).data,
   recalculateScore: async (id) => (await api.post(`/customers/${id}/credit-score/recalculate`)).data,

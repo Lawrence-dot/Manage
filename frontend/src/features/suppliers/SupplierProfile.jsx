@@ -21,13 +21,17 @@ const useSupplier = (id) => useQuery({
       repaymentsService.list(),
     ]);
     if (!supplier) throw new Error('Supplier not found');
-    const own = txns
-      .filter((t) => t.supplierId === id && t.kind === 'supplier-credit')
-      .map((t) => ({ ...t, supplierName: supplier.name }));
-    const outstanding = own.reduce((s, t) => s + Math.max(0, t.remaining), 0);
-    const totalPurchased = own.reduce((s, t) => s + t.amount, 0);
-    const totalPaid = totalPurchased - outstanding;
-    const history = repayments
+      const own = txns
+        .filter((t) => t.supplierId === id && t.kind === 'supplier-credit')
+        .map((t) => ({ ...t, supplierName: supplier.name }));
+      const computedOutstanding = own.reduce((s, t) => s + Math.max(0, t.remaining), 0);
+      const computedTotalPurchased = own.reduce((s, t) => s + t.amount, 0);
+      const computedTotalPaid = computedTotalPurchased - computedOutstanding;
+
+      // Prefer backend aggregates (supplier.currentOutstanding etc.), fall back to computed
+      const outstanding = supplier.currentOutstanding ?? computedOutstanding;
+      const totalPurchased = supplier.totalCreditReceived ?? computedTotalPurchased;
+      const totalPaid = supplier.totalPaid ?? computedTotalPaid;    const history = repayments
       .filter((r) => own.some((t) => t.id === r.transactionId))
       .sort((a, b) => new Date(b.date) - new Date(a.date))
       .map((r) => ({

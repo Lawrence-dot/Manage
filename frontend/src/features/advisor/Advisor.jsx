@@ -16,31 +16,49 @@ const SUGGESTIONS = [
   'Who are my top five debtors?',
   'Which customer debts are overdue?',
   'How much do I owe my suppliers?',
-  'Record ₦25,000 credit for Olamide for provisions.',
   'Give me a summary of my business finances.',
 ];
 
-/** Only true if text claims a record was actually created/recorded. */
+/** Only true if text claims a record was actually created/confirmed. */
 function claimsConfirmation(text) {
   if (!text) return false;
   const lower = text.toLowerCase();
-  // Ignore "draft has been created / pending confirmation"
+  // Draft-pending language is NOT a confirmation
   if (
-    /(draft.*(created|prepared|pending)|pending your confirmation)/i.test(lower) &&
-    !/(has been recorded|successfully recorded|was recorded|now added to|confirmed and recorded)/i.test(lower)
+    /(awaiting your confirmation|pending your confirmation|draft .* (created|prepared)|please confirm)/i.test(lower) &&
+    !/(has been recorded|successfully recorded|was recorded|now added to|confirmed and recorded|confirmation has been received|will now be recorded|is being recorded)/i.test(lower)
   ) {
     return false;
   }
-  return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded)\b/i.test(lower);
+  return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded|confirmation has been received|will now be recorded|is being recorded|now recorded)\b/i.test(lower);
 }
 
+/** Detects standalone confirmation phrases typed as chat text. */
 function looksLikeConfirmationWord(text) {
-  const trimmed = (text || '').trim().replace(/[.!?]+$/, '');
-  return /^(proceed|yes|confirm|confirm it|record|record it|do it|go ahead|ok|okay|sure)$/i.test(trimmed);
+  const t = (text || '').trim().replace(/[.!?,]+$/g, '').toLowerCase().replace(/\s+/g, ' ');
+  if (!t) return false;
+  const phrases = new Set([
+    'yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'please',
+    'confirm', 'proceed', 'record', 'go ahead', 'do it',
+    'yes confirm', 'yes proceed', 'yes record', 'yes please',
+    'confirm it', 'confirm now', 'confirm please',
+    'proceed please', 'proceed now',
+    'record it', 'record now', 'record please',
+    'do it please', 'do it now',
+    'ok proceed', 'ok confirm', 'ok record',
+    'confirm yes', 'yes, confirm',
+  ]);
+  return phrases.has(t);
 }
 
+/** Does the text look like the assistant prepared a draft? */
 function mentionsDraft(text) {
-  return /(draft|pending your confirmation|confirm the transaction)/i.test(text || '');
+  return /(draft|awaiting your confirmation|pending your confirmation|confirm the transaction|draft details|has been created|expires on)/i.test(text || '');
+}
+
+function isPendingStatus(rawStatus) {
+  const s = String(rawStatus ?? '').replace(/[_\-\s]/g, '').toLowerCase();
+  return s === 'pendingconfirmation' || s === 'pending' || s === 'awaitingconfirmation';
 }
 
 export function Advisor() {
@@ -84,7 +102,9 @@ export function Advisor() {
     try {
       const list = await aiAdvisorService.getConversations();
       setConversations(list);
-    } catch {}
+    } catch {
+      // non-fatal
+    }
   };
 
   const handleNewChat = () => {
@@ -117,14 +137,15 @@ export function Advisor() {
     }
   };
 
+  /** Does this conversation have a draft still awaiting confirmation? */
   const hasPendingDraft = () =>
     messages.some((m) => {
       if (m.role !== 'assistant') return false;
       const info = extractDraft(m);
       if (!info) return false;
       const cached = queryClient.getQueryData(['ai-draft', info.draftId]);
-      const status = cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
-      return status === 'PendingConfirmation';
+      const statusRaw = cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
+      return isPendingStatus(statusRaw);
     });
 
   const handleSend = async (text) => {
@@ -132,39 +153,65 @@ export function Advisor() {
     if (!message || isSending) return;
     setError('');
 
-    if (looksLikeConfirmationWord(message) && hasPendingDraft()) {
-      setMessages((curr) => [
-        ...curr,
-        {
-          id: `local-user-${Date.now()}`,
-          role: 'user',
-          content: message,
-          createdAtUtc: new Date().toISOString(),
-        },
-        {
-          id: `local-notice-${Date.now()}`,
-          role: 'assistant',
-          content:
-            'To record the transaction, click **Confirm and record** on the draft card above. Typing "proceed" in the chat does not create records.',
-          provider: 'system',
-          createdAtUtc: new Date().toISOString(),
-        },
-      ]);
-      setInput('');
-      return;
+    // Intercept typed confirmation phrases when a draft exists in the
+    // conversation — prevents the LLM from hallucinating "confirmed" text
+    // without a real call to /drafts/{id}/confirm.
+    if (looksLikeConfirmationWord(message)) {
+      if (hasPendingDraft()) {
+        setMessages((curr) => [
+          ...curr,
+          {
+            id: `local-user-${Date.now()}`,
+            role: 'user',
+            content: message,
+            createdAtUtc: new Date().toISOString(),
+          },
+          {
+            id: `local-notice-${Date.now()}`,
+            role: 'assistant',
+            content:
+              'To record the transaction, click **Confirm and record** on the draft card above. Typing "proceed" in the chat does not create records.',
+            provider: 'system',
+            createdAtUtc: new Date().toISOString(),
+          },
+        ]);
+        setInput('');
+        return;
+      }
+      const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+      if (lastAssistant && mentionsDraft(lastAssistant.content)) {
+        setMessages((curr) => [
+          ...curr,
+          {
+            id: `local-user-${Date.now()}`,
+            role: 'user',
+            content: message,
+            createdAtUtc: new Date().toISOString(),
+          },
+          {
+            id: `local-notice-${Date.now()}`,
+            role: 'assistant',
+            content:
+              'A draft was mentioned in the previous reply, but no draft ID was returned, so the Confirm button cannot be shown. Typing confirmation here does not record anything.',
+            provider: 'system',
+            createdAtUtc: new Date().toISOString(),
+          },
+        ]);
+        setInput('');
+        return;
+      }
     }
 
     setIsSending(true);
     try {
       const response = await aiAdvisorService.sendMessage(message, activeConversationId);
       setActiveConversationId(response.conversationId);
-      const newMessages = [...messages, response.userMessage, response.assistantMessage];
-      setMessages(newMessages);
+      setMessages((curr) => [...curr, response.userMessage, response.assistantMessage]);
       setInput('');
       await refreshConversations();
 
-      // If assistant message mentions a draft but has no contextJson/draftId,
-      // re-fetch the conversation to hydrate contextJson from DB.
+      // Hydrate contextJson from the conversation if the /messages response
+      // omitted draft metadata but the assistant mentioned a draft.
       const hasDraft = extractDraft(response.assistantMessage);
       if (!hasDraft && mentionsDraft(response.assistantMessage?.content)) {
         try {
@@ -203,6 +250,7 @@ export function Advisor() {
 
   return (
     <div className="-mx-4 sm:-mx-8 -my-6 h-[calc(100vh-4rem)] lg:h-screen flex bg-paper">
+      {/* Sidebar — conversation history */}
       <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-white flex-col shrink-0">
         <div className="p-3 border-b border-line">
           <Button onClick={handleNewChat} className="w-full">
@@ -229,7 +277,9 @@ export function Advisor() {
                       : 'text-muted hover:text-ink hover:bg-surface'
                   )}
                 >
-                  <p className="text-sm truncate">{conv.title || 'Untitled conversation'}</p>
+                  <p className="text-sm truncate">
+                    {conv.title || 'Untitled conversation'}
+                  </p>
                   <p className="text-xs text-muted mt-0.5 truncate">
                     {formatDate(conv.updatedAtUtc ?? conv.createdAtUtc)}
                     {conv.messageCount != null && (
@@ -243,6 +293,7 @@ export function Advisor() {
         </div>
       </aside>
 
+      {/* Chat area */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="border-b border-line bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -253,13 +304,20 @@ export function Advisor() {
               <MessageSquareText size={16} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
-              <h1 className="font-display text-lg text-ink leading-tight">AI Debt Advisor</h1>
+              <h1 className="font-display text-lg text-ink leading-tight">
+                AI Debt Advisor
+              </h1>
               <p className="text-xs text-muted truncate">
                 Answers grounded in your recorded transactions
               </p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={handleNewChat} className="md:hidden shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleNewChat}
+            className="md:hidden shrink-0"
+          >
             <Plus size={14} /> New
           </Button>
         </header>
@@ -279,6 +337,11 @@ export function Advisor() {
                   m.role === 'assistant' &&
                   !draftInfo &&
                   claimsConfirmation(m.content);
+                const missingDraftMeta =
+                  m.role === 'assistant' &&
+                  !draftInfo &&
+                  !isHallucination &&
+                  mentionsDraft(m.content);
                 return (
                   <div key={m.id ?? i}>
                     <MessageBubble message={m} />
@@ -296,6 +359,17 @@ export function Advisor() {
                           If you did not click <strong>Confirm and record</strong> on a
                           draft card, no transaction was actually created. Scroll up to
                           check for any pending drafts.
+                        </span>
+                      </div>
+                    )}
+                    {missingDraftMeta && (
+                      <div className="mt-2 ml-9 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-ink">
+                        <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+                        <span>
+                          This reply references a transaction draft, but the response did
+                          not include a draft ID (<code className="font-mono text-[11px]">contextJson</code>{' '}
+                          / <code className="font-mono text-[11px]">draftId</code>), so
+                          Confirm/Cancel buttons cannot be shown.
                         </span>
                       </div>
                     )}
@@ -367,7 +441,9 @@ function EmptyState({ onAsk }) {
         >
           <MessageSquareText size={24} strokeWidth={1.5} />
         </div>
-        <h2 className="mt-4 font-display text-2xl text-ink">Ask about your money</h2>
+        <h2 className="mt-4 font-display text-2xl text-ink">
+          Ask about your money
+        </h2>
         <p className="mt-2 text-muted text-sm measure mx-auto">
           Ask questions about your customers, suppliers, and cash. Or tell
           the advisor to record a credit sale — you'll be able to review
@@ -411,7 +487,9 @@ function MessageBubble({ message }) {
       <div
         className={cn(
           'h-7 w-7 rounded-full flex items-center justify-center shrink-0 mt-0.5',
-          isSystem ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
+          isSystem
+            ? 'bg-warning/10 text-warning'
+            : 'bg-accent/10 text-accent'
         )}
         aria-hidden
       >
@@ -423,7 +501,9 @@ function MessageBubble({ message }) {
         <div
           className={cn(
             'rounded-lg rounded-tl-sm px-4 py-2.5',
-            isSystem ? 'bg-warning/5 border border-warning/30' : 'bg-surface'
+            isSystem
+              ? 'bg-warning/5 border border-warning/30'
+              : 'bg-surface'
           )}
         >
           <FormattedMessage content={message.content} />
@@ -444,13 +524,22 @@ function MessageBubble({ message }) {
 function TypingIndicator() {
   return (
     <div className="flex items-center gap-2 text-muted text-sm">
-      <div className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center" aria-hidden>
+      <div
+        className="h-7 w-7 rounded-full bg-accent/10 text-accent flex items-center justify-center"
+        aria-hidden
+      >
         <MessageSquareText size={14} strokeWidth={1.75} />
       </div>
       <div className="flex items-center gap-1" aria-label="Thinking">
         <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" />
-        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '150ms' }} />
-        <span className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse" style={{ animationDelay: '300ms' }} />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
+          style={{ animationDelay: '150ms' }}
+        />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-muted animate-pulse"
+          style={{ animationDelay: '300ms' }}
+        />
       </div>
     </div>
   );

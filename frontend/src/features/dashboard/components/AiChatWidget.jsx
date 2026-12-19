@@ -14,29 +14,48 @@ import { cn } from '../../../lib/utils';
 const SUGGESTIONS = [
   'How much do my customers owe me?',
   'Who are my top five debtors?',
-  'Record ₦25,000 credit for Olamide for provisions.',
   'How much do I owe my suppliers?',
+  'Which customer debts are overdue?',
 ];
 
+/** Only true if text claims a record was actually created/confirmed. */
 function claimsConfirmation(text) {
   if (!text) return false;
   const lower = text.toLowerCase();
   if (
-    /(draft.*(created|prepared|pending)|pending your confirmation)/i.test(lower) &&
-    !/(has been recorded|successfully recorded|was recorded|now added to|confirmed and recorded)/i.test(lower)
+    /(awaiting your confirmation|pending your confirmation|draft .* (created|prepared)|please confirm)/i.test(lower) &&
+    !/(has been recorded|successfully recorded|was recorded|now added to|confirmed and recorded|confirmation has been received|will now be recorded|is being recorded)/i.test(lower)
   ) {
     return false;
   }
-  return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded)\b/i.test(lower);
+  return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded|confirmation has been received|will now be recorded|is being recorded|now recorded)\b/i.test(lower);
 }
 
+/** Detects standalone confirmation phrases typed as chat text. */
 function looksLikeConfirmationWord(text) {
-  const trimmed = (text || '').trim().replace(/[.!?]+$/, '');
-  return /^(proceed|yes|confirm|confirm it|record|record it|do it|go ahead|ok|okay|sure)$/i.test(trimmed);
+  const t = (text || '').trim().replace(/[.!?,]+$/g, '').toLowerCase().replace(/\s+/g, ' ');
+  if (!t) return false;
+  const phrases = new Set([
+    'yes', 'yeah', 'yep', 'ok', 'okay', 'sure', 'please',
+    'confirm', 'proceed', 'record', 'go ahead', 'do it',
+    'yes confirm', 'yes proceed', 'yes record', 'yes please',
+    'confirm it', 'confirm now', 'confirm please',
+    'proceed please', 'proceed now',
+    'record it', 'record now', 'record please',
+    'do it please', 'do it now',
+    'ok proceed', 'ok confirm', 'ok record',
+    'confirm yes', 'yes, confirm',
+  ]);
+  return phrases.has(t);
 }
 
 function mentionsDraft(text) {
-  return /(draft|pending your confirmation|confirm the transaction)/i.test(text || '');
+  return /(draft|awaiting your confirmation|pending your confirmation|confirm the transaction|draft details|has been created|expires on)/i.test(text || '');
+}
+
+function isPendingStatus(rawStatus) {
+  const s = String(rawStatus ?? '').replace(/[_\-\s]/g, '').toLowerCase();
+  return s === 'pendingconfirmation' || s === 'pending' || s === 'awaitingconfirmation';
 }
 
 export function AiChatWidget() {
@@ -61,8 +80,8 @@ export function AiChatWidget() {
       const info = extractDraft(m);
       if (!info) return false;
       const cached = queryClient.getQueryData(['ai-draft', info.draftId]);
-      const status = cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
-      return status === 'PendingConfirmation';
+      const statusRaw = cached?.status ?? info.draft?.status ?? 'PendingConfirmation';
+      return isPendingStatus(statusRaw);
     });
 
   const ask = async (text) => {
@@ -70,26 +89,51 @@ export function AiChatWidget() {
     if (!message || loading) return;
     setError('');
 
-    if (looksLikeConfirmationWord(message) && hasPendingDraft()) {
-      setMessages((curr) => [
-        ...curr,
-        {
-          id: `local-user-${Date.now()}`,
-          role: 'user',
-          content: message,
-          createdAtUtc: new Date().toISOString(),
-        },
-        {
-          id: `local-notice-${Date.now()}`,
-          role: 'assistant',
-          content:
-            'To record the transaction, click **Confirm and record** on the draft card above. Typing "proceed" does not create records.',
-          provider: 'system',
-          createdAtUtc: new Date().toISOString(),
-        },
-      ]);
-      setInput('');
-      return;
+    // Intercept confirmation phrases
+    if (looksLikeConfirmationWord(message)) {
+      if (hasPendingDraft()) {
+        setMessages((curr) => [
+          ...curr,
+          {
+            id: `local-user-${Date.now()}`,
+            role: 'user',
+            content: message,
+            createdAtUtc: new Date().toISOString(),
+          },
+          {
+            id: `local-notice-${Date.now()}`,
+            role: 'assistant',
+            content:
+              'To record the transaction, click **Confirm and record** on the draft card above. Typing "proceed" does not create records.',
+            provider: 'system',
+            createdAtUtc: new Date().toISOString(),
+          },
+        ]);
+        setInput('');
+        return;
+      }
+      const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+      if (lastAssistant && mentionsDraft(lastAssistant.content)) {
+        setMessages((curr) => [
+          ...curr,
+          {
+            id: `local-user-${Date.now()}`,
+            role: 'user',
+            content: message,
+            createdAtUtc: new Date().toISOString(),
+          },
+          {
+            id: `local-notice-${Date.now()}`,
+            role: 'assistant',
+            content:
+              'A draft was mentioned in the previous reply, but no draft ID was returned, so the Confirm button cannot be shown. Typing confirmation here does not record anything.',
+            provider: 'system',
+            createdAtUtc: new Date().toISOString(),
+          },
+        ]);
+        setInput('');
+        return;
+      }
     }
 
     setInput('');
@@ -103,7 +147,7 @@ export function AiChatWidget() {
         response.assistantMessage,
       ]);
 
-      // Hydrate contextJson if backend omitted it from /messages
+      // Hydrate contextJson from the conversation if /messages omitted draft metadata
       const hasDraft = extractDraft(response.assistantMessage);
       if (!hasDraft && mentionsDraft(response.assistantMessage?.content)) {
         try {
@@ -111,7 +155,9 @@ export function AiChatWidget() {
           if (conv?.messages?.length) {
             setMessages(conv.messages);
           }
-        } catch {}
+        } catch {
+          // non-fatal
+        }
       }
     } catch (err) {
       setError(err.message || 'Could not reach the advisor. Please try again.');
@@ -128,6 +174,7 @@ export function AiChatWidget() {
   return (
     <section className="mt-8">
       <div className="rounded-lg border border-line bg-white overflow-hidden">
+        {/* Header */}
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-line">
           <div className="flex items-center gap-3 min-w-0">
             <span
@@ -153,6 +200,7 @@ export function AiChatWidget() {
           </Link>
         </div>
 
+        {/* Messages */}
         <div
           ref={scrollRef}
           className="px-5 py-4 max-h-[420px] overflow-y-auto space-y-4"
@@ -174,7 +222,8 @@ export function AiChatWidget() {
               </div>
               <p className="mt-3 text-xs text-muted">
                 Transactions prepared by the advisor need you to click{' '}
-                <strong className="text-ink">Confirm and record</strong> before they are saved.
+                <strong className="text-ink">Confirm and record</strong> before
+                they are saved.
               </p>
             </div>
           ) : (
@@ -184,6 +233,11 @@ export function AiChatWidget() {
                 m.role === 'assistant' &&
                 !draftInfo &&
                 claimsConfirmation(m.content);
+              const missingDraftMeta =
+                m.role === 'assistant' &&
+                !draftInfo &&
+                !isHallucination &&
+                mentionsDraft(m.content);
               const isSystem = m.provider === 'system';
 
               return (
@@ -199,7 +253,9 @@ export function AiChatWidget() {
                       <div
                         className={cn(
                           'h-7 w-7 rounded-full flex items-center justify-center shrink-0 mt-0.5',
-                          isSystem ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
+                          isSystem
+                            ? 'bg-warning/10 text-warning'
+                            : 'bg-accent/10 text-accent'
                         )}
                         aria-hidden
                       >
@@ -237,6 +293,17 @@ export function AiChatWidget() {
                       </span>
                     </div>
                   )}
+                  {missingDraftMeta && (
+                    <div className="mt-2 ml-9 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-ink">
+                      <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+                      <span>
+                        This reply references a transaction draft but the response did not
+                        include a draft ID (<code className="font-mono text-[11px]">contextJson</code>{' '}
+                        / <code className="font-mono text-[11px]">draftId</code>), so
+                        Confirm/Cancel buttons cannot be shown.
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -265,6 +332,7 @@ export function AiChatWidget() {
           )}
         </div>
 
+        {/* Composer */}
         <div className="border-t border-line px-3 py-3">
           {error && (
             <p className="text-xs text-danger mb-2 px-1" role="alert">

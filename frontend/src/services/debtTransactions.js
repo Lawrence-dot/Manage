@@ -1,3 +1,4 @@
+// src/services/debtTransactions.js
 import { api } from '../lib/api';
 
 const normalize = (t) => {
@@ -13,30 +14,63 @@ const normalize = (t) => {
     supplierId: direction === 'payable' ? (t.counterpartyId ?? t.supplierId) : t.supplierId,
     customerName: direction === 'receivable' ? (t.counterpartyName ?? t.customerName) : t.customerName,
     supplierName: direction === 'payable' ? (t.counterpartyName ?? t.supplierName) : t.supplierName,
+    counterpartyId: t.counterpartyId ?? (direction === 'payable' ? t.supplierId : t.customerId),
+    counterpartyName: t.counterpartyName ?? t.customerName ?? t.supplierName,
     amount, paidAmount, remaining,
     date: t.transactionDateUtc ?? t.date,
     dueDate: t.dueDateUtc ?? t.dueDate,
+    status: t.status ?? null,
+    daysOverdue: t.daysOverdue ?? null,
+    lastPaymentAtUtc: t.lastPaymentAtUtc ?? null,
+  };
+};
+
+const buildQuery = (params = {}) => {
+  const q = {};
+  if (params.fromUtc) q.fromUtc = params.fromUtc;
+  if (params.toUtc) q.toUtc = params.toUtc;
+  if (params.dateField) q.dateField = params.dateField;
+  if (params.status) q.status = params.status;
+  if (params.page) q.page = params.page;
+  if (params.pageSize) q.pageSize = params.pageSize;
+  if (params.sort) q.sort = params.sort;
+  return Object.keys(q).length > 0 ? { params: q } : undefined;
+};
+
+const unwrapList = (data) => {
+  if (Array.isArray(data)) {
+    return { items: data.map(normalize), totalCount: data.length, summary: null };
+  }
+  const items = (data?.items || []).map(normalize);
+  return {
+    items,
+    totalCount: data?.totalCount ?? items.length,
+    summary: data?.summary ?? null,
+    page: data?.page ?? 1,
+    pageSize: data?.pageSize ?? items.length,
   };
 };
 
 export const debtTransactionsService = {
-  receivables: async () => {
-    const { data } = await api.get('/debt-transactions/receivables');
-    const items = Array.isArray(data) ? data : (data?.items || []);
-    return items.map(normalize);
+  receivablesWithSummary: async (params) => {
+    const { data } = await api.get('/debt-transactions/receivables', buildQuery(params));
+    return unwrapList(data);
   },
-  payables: async () => {
-    const { data } = await api.get('/debt-transactions/payables');
-    const items = Array.isArray(data) ? data : (data?.items || []);
-    return items.map(normalize);
+  payablesWithSummary: async (params) => {
+    const { data } = await api.get('/debt-transactions/payables', buildQuery(params));
+    return unwrapList(data);
   },
-  list: async () => {
+
+  receivables: async (params) => (await debtTransactionsService.receivablesWithSummary(params)).items,
+  payables: async (params) => (await debtTransactionsService.payablesWithSummary(params)).items,
+  list: async (params) => {
     const [rec, pay] = await Promise.all([
-      debtTransactionsService.receivables(),
-      debtTransactionsService.payables(),
+      debtTransactionsService.receivables(params),
+      debtTransactionsService.payables(params),
     ]);
     return [...rec, ...pay];
   },
+
   get: async (id) => normalize((await api.get(`/debt-transactions/${id}`)).data),
   create: async (txn) => {
     const path = txn.kind === 'supplier-credit'

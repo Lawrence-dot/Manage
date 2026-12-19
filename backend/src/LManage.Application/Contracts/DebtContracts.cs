@@ -3,6 +3,57 @@ using LManage.Domain.Enums;
 
 namespace LManage.Application.Contracts;
 
+public sealed class DebtTransactionListQuery
+{
+    public DateTime? FromUtc { get; init; }
+    public DateTime? ToUtc { get; init; }
+
+    public string? DateField { get; init; }
+
+    public string Status { get; init; } = "all";
+
+    public int Page { get; init; } = 1;
+
+    public int PageSize { get; init; } = 50;
+
+    public string Sort { get; init; } = "dueDate";
+
+    public string SortDirection { get; init; } = "asc";
+}
+
+public sealed record DebtTransactionListItem(
+    Guid Id,
+    Guid? CustomerId,
+    Guid? SupplierId,
+    string CounterpartyName,
+    string Description,
+    decimal Amount,
+    decimal PaidAmount,
+    decimal RemainingAmount,
+    DateTime TransactionDateUtc,
+    DateTime? DueDateUtc,
+    DateTime CreatedAtUtc,
+    string Status,
+    int? DaysOverdue,
+    DateTime? LastPaymentAtUtc);
+
+public sealed record DebtTransactionListSummary(
+    decimal TotalAmount,
+    decimal TotalPaidAmount,
+    decimal TotalRemainingAmount,
+    int OpenCount,
+    int OverdueCount,
+    decimal OverdueAmount,
+    decimal CreatedInPeriodAmount,
+    decimal PaidInPeriodAmount);
+
+public sealed record DebtTransactionListResponse(
+    IReadOnlyList<DebtTransactionListItem> Items,
+    int TotalCount,
+    int Page,
+    int PageSize,
+    DebtTransactionListSummary Summary);
+
 /// <summary>When CounterpartyId is omitted, a linked profile is created in the same request.
 /// SaveAsPermanent=false creates a one-time profile; true creates a permanent profile.</summary>
 public sealed class CreateDebtTransactionRequest
