@@ -814,26 +814,17 @@ namespace LManage.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("EmailVerifiedAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<DateTime?>("LastCodeSentAtUtc")
-                        .HasColumnType("datetime2");
-
                     b.Property<string>("NormalizedEmail")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<int>("RegistrationAttempts")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime?>("RegistrationCodeExpiresAtUtc")
+                    b.Property<DateTime?>("RegistrationTokenExpiresAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<string>("RegistrationCodeHash")
+                    b.Property<string>("RegistrationTokenHash")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
-
-                    b.Property<DateTime?>("RegistrationCodeSentAtUtc")
-                        .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
@@ -856,7 +847,7 @@ namespace LManage.Infrastructure.Persistence.Migrations
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
 
-                    b.HasIndex("RegistrationCodeExpiresAtUtc");
+                    b.HasIndex("RegistrationTokenExpiresAtUtc");
 
                     b.HasIndex("VerificationCodeExpiresAtUtc");
 

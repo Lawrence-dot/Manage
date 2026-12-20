@@ -37,6 +37,23 @@
   color-scheme: light;
 }
 
+:root.dark {
+  --paper: #14181f;
+  --surface: #1c2128;
+  --surface-2: #252b34;
+  --ink: #e8eaed;
+  --muted: #9aa4b2;
+  --line: #2f3640;
+  --accent: #21d19f;          /* brighter on dark for AA on dark bg */
+  --accent-hover: #45b69c;
+  --accent-bright: #21d19f;
+  --success: #21d19f;
+  --danger: #f66;
+  --warning: #f0a742;
+
+  color-scheme: dark;
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
@@ -131,3 +148,7 @@
     }
   }
 }
+
+/* Quick conversion for any hardcoded bg-white in dashboard surfaces */
+.dark .bg-white { background-color: var(--surface); }
+.dark .text-white { color: var(--ink); }

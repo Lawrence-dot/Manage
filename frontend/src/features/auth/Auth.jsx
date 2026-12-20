@@ -1,3 +1,4 @@
+// src/features/auth/Auth.jsx
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -66,7 +67,7 @@ function BrandPanel() {
 /* --------------------------- Step indicator --------------------------- */
 
 function StepIndicator({ current }) {
-  const steps = ['Verify email', 'Confirm code', 'Complete'];
+  const steps = ['Verify email', 'Create account'];
   return (
     <ol className="flex items-start gap-2 my-8" aria-label="Registration progress">
       {steps.map((label, i) => {
@@ -94,12 +95,7 @@ function StepIndicator({ current }) {
                 {label}
               </span>
               {i < steps.length - 1 && (
-                <span
-                  className={cn(
-                    'block mt-2 h-px',
-                    done ? 'bg-accent' : 'bg-line'
-                  )}
-                />
+                <span className={cn('block mt-2 h-px', done ? 'bg-accent' : 'bg-line')} />
               )}
             </div>
           </li>
@@ -123,10 +119,9 @@ export function SignIn() {
     if (!isLoading && isAuthenticated) navigate(from, { replace: true });
   }, [isLoading, isAuthenticated, from, navigate]);
 
-  const {
-    register, handleSubmit, setError,
-    formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(signInSchema) });
+  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(signInSchema),
+  });
 
   const onSubmit = async (values) => {
     setServerError('');
@@ -165,11 +160,8 @@ export function SignIn() {
               </div>
             )}
             <Field label="Email" id="email" required error={errors.email?.message}>
-              <Input
-                id="email" type="email" autoComplete="email" autoFocus
-                aria-invalid={Boolean(errors.email)}
-                {...register('email')}
-              />
+              <Input id="email" type="email" autoComplete="email" autoFocus
+                aria-invalid={Boolean(errors.email)} {...register('email')} />
             </Field>
             <Field label="Password" id="password" required error={errors.password?.message}>
               <div className="relative">
@@ -207,7 +199,7 @@ export function SignIn() {
   );
 }
 
-/* --------------------------- SignUp (3 steps) --------------------------- */
+/* --------------------------- SignUp (2 steps, single code) --------------------------- */
 
 const PASSWORD_HINT =
   'At least 10 characters, with one uppercase letter, one lowercase letter, and one digit.';
@@ -227,9 +219,13 @@ export function SignUp() {
     isAuthenticated, isLoading,
   } = useAuth();
 
+  // Two stages: 1 = verify email, 2 = complete registration
   const [step, setStep] = useState(1);
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState(Array(6).fill(''));
+  // registrationToken lives only in React state — never in localStorage or logs.
+  const [registrationToken, setRegistrationToken] = useState(null);
   const [form, setForm] = useState({
-    email: '',
     businessName: '',
     fullName: '',
     password: '',
@@ -237,8 +233,6 @@ export function SignUp() {
     phoneNumber: '',
     preferredLanguage: 'en',
   });
-  const [code1, setCode1] = useState(Array(6).fill(''));
-  const [code2, setCode2] = useState(Array(6).fill(''));
   const [errors, setErrors] = useState({});
   const [info, setInfo] = useState('');
   const [error, setError] = useState('');
@@ -259,22 +253,23 @@ export function SignUp() {
 
   const setField = (key, value) => setForm((f) => ({ ...f, [key]: value }));
 
-  const handleStep1Submit = async (e) => {
-    e.preventDefault();
+  /* --- Stage 1: request verification code --- */
+
+  const handleRequestCode = async (e) => {
+    e?.preventDefault();
     setError(''); setErrors({});
-    if (!/^\S+@\S+\.\S+$/.test(form.email)) {
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
       setErrors({ email: 'Enter a valid email address.' });
       return;
     }
     setLoading(true);
     try {
-      const resp = await requestVerification(form.email);
-      if (resp?.succeeded === false) {
+      const resp = await requestVerification(email);
+      if (resp?.succeeded === false || resp?.success === false) {
         setError(resp.message || 'Could not send verification code.');
         return;
       }
-      setInfo(resp?.message || 'If the email can be used for registration, a verification code will be sent.');
-      setStep(2);
+      setInfo(resp?.message || 'If the email can be used for registration, a 6-digit verification code has been sent.');
       setCooldown(60);
     } catch (err) {
       if (err.fieldErrors?.email) {
@@ -289,55 +284,76 @@ export function SignUp() {
     }
   };
 
-  const handleStep2Submit = async (e) => {
-    e.preventDefault();
+  /* --- Stage 1: confirm the code → receive registrationToken --- */
+
+  const handleConfirmCode = async (e) => {
+    e?.preventDefault();
     setError('');
-    const codeStr = code1.join('');
+    const codeStr = code.join('');
     if (!/^\d{6}$/.test(codeStr)) {
       setError('Enter the 6-digit code from your email.');
       return;
     }
     setLoading(true);
     try {
-      const resp = await confirmEmail(form.email, codeStr);
-      if (resp?.succeeded === false) {
+      const resp = await confirmEmail(email, codeStr);
+      if (resp?.succeeded === false || resp?.success === false) {
         setError(resp.message || 'Invalid or expired code.');
         return;
       }
-      setInfo(resp?.message || 'Email verified. A registration code has been sent.');
-      setStep(3);
-      setCooldown(60);
+      const token = resp?.registrationToken ?? resp?.token ?? null;
+      if (!token) {
+        setError('Unexpected response from server. Please try again.');
+        return;
+      }
+      setRegistrationToken(token);
+      setInfo(resp?.message || 'Email verified.');
+      setStep(2);
+      setCooldown(0);
     } catch (err) {
-      setError(err.message || 'Could not verify code.');
+      setError(err.message || 'Could not verify the code.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleResend = async () => {
+  const handleResendCode = async () => {
     if (cooldown > 0) return;
     setError('');
     try {
-      const resp = await requestVerification(form.email);
-      if (resp?.succeeded === false) {
-        setError(resp.message || 'Could not resend code.');
+      const resp = await requestVerification(email);
+      if (resp?.succeeded === false || resp?.success === false) {
+        setError(resp.message || 'Could not resend the code.');
         return;
       }
       setInfo(resp?.message || 'A new code has been sent.');
       setCooldown(60);
-      setCode1(Array(6).fill(''));
+      setCode(Array(6).fill(''));
     } catch (err) {
-      setError(err.message || 'Could not resend code.');
+      setError(err.message || 'Could not resend the code.');
     }
   };
 
-  const handleStep3Submit = async (e) => {
+  const resetToStage1 = () => {
+    setStep(1);
+    setError('');
+    setInfo('');
+    setCode(Array(6).fill(''));
+    setRegistrationToken(null); // clear token when restarting
+  };
+
+  /* --- Stage 2: complete registration --- */
+
+  const handleRegister = async (e) => {
     e.preventDefault();
     setError(''); setErrors({});
 
+    if (!registrationToken) {
+      setError('Your email verification has expired or was not completed. Please verify your email again.');
+      return;
+    }
+
     const localErrors = {};
-    const codeStr = code2.join('');
-    if (!/^\d{6}$/.test(codeStr)) localErrors.code2 = 'Enter the 6-digit registration code.';
     if (!form.businessName.trim()) localErrors.businessName = 'Enter your business name.';
     if (!form.fullName.trim()) localErrors.fullName = 'Enter your full name.';
     const pwErr = validatePassword(form.password);
@@ -352,8 +368,8 @@ export function SignUp() {
     setLoading(true);
     try {
       await registerUser({
-        email: form.email,
-        registrationCode: codeStr,
+        email,
+        registrationToken, // consumed by the backend
         businessName: form.businessName.trim(),
         fullName: form.fullName.trim(),
         password: form.password,
@@ -361,15 +377,24 @@ export function SignUp() {
         phoneNumber: form.phoneNumber || undefined,
         preferredLanguage: form.preferredLanguage,
       });
+      // registerUser sets auth state via AuthContext — navigate away
       navigate('/app', { replace: true });
     } catch (err) {
+      // If backend says token expired/invalid → send user back to stage 1
+      const msg = (err.message || '').toLowerCase();
+      if (msg.includes('token') && (msg.includes('expired') || msg.includes('invalid'))) {
+        setRegistrationToken(null);
+        setStep(1);
+        setCode(Array(6).fill(''));
+        setError('Your verification has expired. Please request a new code.');
+        return;
+      }
       if (err.fieldErrors) {
         const mapped = {};
         for (const [k, v] of Object.entries(err.fieldErrors)) {
           const key = k.charAt(0).toLowerCase() + k.slice(1);
-          const target = key === 'registrationCode' ? 'code2' : key;
-          if (['code2', 'businessName', 'fullName', 'password', 'confirmPassword', 'phoneNumber'].includes(target)) {
-            mapped[target] = Array.isArray(v) ? v[0] : String(v);
+          if (['businessName', 'fullName', 'password', 'confirmPassword', 'phoneNumber'].includes(key)) {
+            mapped[key] = Array.isArray(v) ? v[0] : String(v);
           }
         }
         if (Object.keys(mapped).length) { setErrors(mapped); return; }
@@ -378,14 +403,6 @@ export function SignUp() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const resetToStep1 = () => {
-    setStep(1);
-    setError('');
-    setInfo('');
-    setCode1(Array(6).fill(''));
-    setCode2(Array(6).fill(''));
   };
 
   if (isLoading) {
@@ -398,13 +415,12 @@ export function SignUp() {
 
   const stepTitle =
     step === 1 ? 'Create your account'
-    : step === 2 ? 'Enter your verification code'
-    : 'Complete your registration';
+    : 'Set up your account';
 
   const stepSubtitle =
-    step === 1 ? 'Start by verifying your email address.'
-    : step === 2 ? `We sent a 6-digit code to ${form.email}. Enter it below.`
-    : 'A registration code was sent to your email. Enter it along with your details.';
+    step === 1
+      ? 'Start by verifying your email address.'
+      : 'Choose a password and enter your business details.';
 
   return (
     <div className="min-h-[calc(100vh-64px)] grid lg:grid-cols-2">
@@ -427,54 +443,68 @@ export function SignUp() {
           )}
 
           {step === 1 && (
-            <form onSubmit={handleStep1Submit} className="space-y-5" noValidate>
-              <Field label="Email" id="email" required error={errors.email}>
-                <Input
-                  id="email" type="email" autoComplete="email" autoFocus
-                  value={form.email}
-                  onChange={(e) => setField('email', e.target.value)}
-                  aria-invalid={Boolean(errors.email)}
-                />
-              </Field>
-              <Button type="submit" size="lg" className="w-full" disabled={loading}>
-                {loading ? 'Sending code…' : 'Send verification code'}
-              </Button>
-            </form>
+            <>
+              {/* Email + request code */}
+              <form onSubmit={handleRequestCode} className="space-y-5" noValidate>
+                <Field label="Email" id="email" required error={errors.email}>
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    autoFocus
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={loading}
+                    aria-invalid={Boolean(errors.email)}
+                  />
+                </Field>
+                <Button type="submit" size="lg" className="w-full" disabled={loading || cooldown > 0}>
+                  {loading ? 'Sending code…' : cooldown > 0 ? `Resend in ${cooldown}s` : 'Send verification code'}
+                </Button>
+              </form>
+
+              {/* Code input — only shown once a code has been sent (cooldown or info set) */}
+              {(cooldown > 0 || info) && (
+                <form onSubmit={handleConfirmCode} className="mt-6 space-y-5" noValidate>
+                  <div className="border-t border-line pt-5">
+                    <Field label="Verification code" id="code1" required>
+                      <OtpInput length={6} value={code} onChange={setCode} disabled={loading} />
+                    </Field>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    className="w-full"
+                    disabled={loading || code.join('').length !== 6}
+                  >
+                    {loading ? 'Verifying…' : 'Verify email'}
+                  </Button>
+                  <div className="flex items-center justify-between text-sm">
+                    <button
+                      type="button"
+                      onClick={handleResendCode}
+                      disabled={cooldown > 0 || loading}
+                      className="text-accent hover:underline disabled:text-muted disabled:no-underline disabled:cursor-not-allowed"
+                    >
+                      {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setInfo(''); setCooldown(0); setCode(Array(6).fill('')); }}
+                      className="text-muted hover:text-ink"
+                    >
+                      Use a different email
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
           )}
 
           {step === 2 && (
-            <form onSubmit={handleStep2Submit} className="space-y-5" noValidate>
-              <Field label="Verification code" id="code1" required>
-                <OtpInput length={6} value={code1} onChange={setCode1} disabled={loading} />
-              </Field>
-              <Button type="submit" size="lg" className="w-full"
-                disabled={loading || code1.join('').length !== 6}>
-                {loading ? 'Verifying…' : 'Verify code'}
-              </Button>
-              <div className="flex items-center justify-between text-sm">
-                <button
-                  type="button"
-                  onClick={handleResend}
-                  disabled={cooldown > 0 || loading}
-                  className="text-accent hover:underline disabled:text-muted disabled:no-underline disabled:cursor-not-allowed"
-                >
-                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
-                </button>
-                <button type="button" onClick={resetToStep1} className="text-muted hover:text-ink">
-                  Change email
-                </button>
-              </div>
-            </form>
-          )}
-
-          {step === 3 && (
-            <form onSubmit={handleStep3Submit} className="space-y-5" noValidate>
-              <Field label="Registration code" id="code2" required error={errors.code2}>
-                <OtpInput length={6} value={code2} onChange={setCode2} disabled={loading} />
-              </Field>
-
-              <Field label="Email" id="email-display" hint="From the previous step.">
-                <Input id="email-display" type="email" value={form.email} readOnly disabled />
+            <form onSubmit={handleRegister} className="space-y-5" noValidate>
+              <Field label="Email" id="email-display" hint="Verified — from the previous step.">
+                <Input id="email-display" type="email" value={email} readOnly disabled />
               </Field>
 
               <Field label="Business name" id="businessName" required error={errors.businessName}>
@@ -558,12 +588,12 @@ export function SignUp() {
                 </Select>
               </Field>
 
-              <Button type="submit" size="lg" className="w-full" disabled={loading}>
+              <Button type="submit" size="lg" className="w-full" disabled={loading || !registrationToken}>
                 {loading ? 'Creating account…' : 'Complete registration'}
               </Button>
 
               <div className="flex justify-center">
-                <button type="button" onClick={resetToStep1} className="text-sm text-muted hover:text-ink">
+                <button type="button" onClick={resetToStage1} className="text-sm text-muted hover:text-ink">
                   Use a different email
                 </button>
               </div>

@@ -40,7 +40,7 @@ public sealed class AuthController(
                 result.RetryAfterSeconds));
     }
 
-    // STEP 2: Confirm email and send registration code.
+    // STEP 2: Confirm email and return registration token.
 
     [AllowAnonymous]
     [HttpPost("registration/confirm-email")]
@@ -48,8 +48,6 @@ public sealed class AuthController(
         StatusCodes.Status200OK)]
     [ProducesResponseType<RegistrationFlowResponse>(
         StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<RegistrationFlowResponse>(
-        StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> ConfirmEmailVerification(
         ConfirmEmailVerificationRequest request,
         CancellationToken cancellationToken)
@@ -68,7 +66,8 @@ public sealed class AuthController(
         return Ok(
             new RegistrationFlowResponse(
                 result.Message,
-                result.RetryAfterSeconds));
+                result.RetryAfterSeconds,
+                result.RegistrationToken));
     }
 
     // STEP 3: Complete account registration.

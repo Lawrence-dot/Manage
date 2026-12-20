@@ -1,3 +1,4 @@
+
 using System.ComponentModel.DataAnnotations;
 
 namespace LManage.Application.Contracts;
@@ -40,10 +41,8 @@ public sealed class RegisterRequest
     public string Email { get; init; } = string.Empty;
 
     [Required]
-    [RegularExpression(
-        @"^\d{6}$",
-        ErrorMessage = "Enter the six-digit registration code.")]
-    public string RegistrationCode { get; init; } = string.Empty;
+    [StringLength(100)]
+    public string RegistrationToken { get; init; } = string.Empty;
 
     [Required]
     [MinLength(10)]
@@ -77,18 +76,26 @@ public sealed class LoginRequest
 
 public sealed record RegistrationFlowResponse(
     string Message,
-    int? RetryAfterSeconds = null);
+    int? RetryAfterSeconds = null,
+    string? RegistrationToken = null);
 
 public sealed record RegistrationFlowResult(
     bool Succeeded,
     string Message,
     int? RetryAfterSeconds = null,
-    int FailureStatusCode = 400)
+    int FailureStatusCode = 400,
+    string? RegistrationToken = null)
 {
     public static RegistrationFlowResult Success(
         string message,
-        int? retryAfterSeconds = null)
-        => new(true, message, retryAfterSeconds);
+        int? retryAfterSeconds = null,
+        string? registrationToken = null)
+        => new(
+            true,
+            message,
+            retryAfterSeconds,
+            400,
+            registrationToken);
 
     public static RegistrationFlowResult Failure(
         string message,

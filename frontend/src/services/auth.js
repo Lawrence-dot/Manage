@@ -1,55 +1,35 @@
+// src/services/auth.js
+import { api } from '../lib/api';
 
-import api from '../lib/api';
+const OPEN = { _skipAuth: true, withCredentials: true };
 
 export const authService = {
+  // Registration flow
   requestVerification: async (email) => {
-    const response = await api.post(
-      '/auth/registration/request-verification',
-      { email }
-    );
-
-    return response.data;
+    const { data } = await api.post('/auth/request-email-verification', { email }, OPEN);
+    return data;
   },
 
-  confirmEmail: async ({ email, verificationCode }) => {
-    const response = await api.post(
-      '/auth/registration/confirm-email',
-      {
-        email,
-        verificationCode,
-      }
-    );
-
-    return response.data;
+  confirmEmail: async ({ email, code }) => {
+    const { data } = await api.post('/auth/confirm-email', { email, code }, OPEN);
+    return data;
   },
 
-  register: async (values) => {
-    const response = await api.post(
-      '/auth/register',
-      values
-    );
-
-    return response.data;
+  register: async (payload) => {
+    const { data } = await api.post('/auth/register', payload, OPEN);
+    return data;
   },
 
-  login: async (values) => {
-    const response = await api.post(
-      '/auth/login',
-      values
-    );
-
-    return response.data;
+  // Existing endpoints
+  login: async (payload) => {
+    const { data } = await api.post('/auth/login', payload, OPEN);
+    return data;
   },
-
   refresh: async () => {
-    const response = await api.post('/auth/refresh');
-
-    return response.data;
+    const { data } = await api.post('/auth/refresh', null, OPEN);
+    return data;
   },
-
   logout: async () => {
-    const response = await api.post('/auth/logout');
-
-    return response.data;
+    await api.post('/auth/logout', null, OPEN);
   },
 };

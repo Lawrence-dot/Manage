@@ -1,10 +1,11 @@
+
 using LManage.Domain.Common;
 
 namespace LManage.Domain.Entities;
 
 /// <summary>
 /// Stores temporary registration verification state.
-/// Plaintext verification and registration codes are never persisted.
+/// Plaintext verification codes and registration tokens are never persisted.
 /// </summary>
 public sealed class RegistrationChallenge : Entity
 {
@@ -12,7 +13,7 @@ public sealed class RegistrationChallenge : Entity
 
     public string NormalizedEmail { get; set; } = string.Empty;
 
-    // First code: verifies email ownership.
+    // Email verification code.
     public string? VerificationCodeHash { get; set; }
 
     public DateTime? VerificationCodeExpiresAtUtc { get; set; }
@@ -21,19 +22,13 @@ public sealed class RegistrationChallenge : Entity
 
     public DateTime? EmailVerifiedAtUtc { get; set; }
 
-    // Second code: authorizes account registration.
-    public string? RegistrationCodeHash { get; set; }
+    // Short-lived, single-use registration token.
+    public string? RegistrationTokenHash { get; set; }
 
-    public DateTime? RegistrationCodeExpiresAtUtc { get; set; }
-
-    public int RegistrationAttempts { get; set; }
+    public DateTime? RegistrationTokenExpiresAtUtc { get; set; }
 
     // A challenge can only create one account.
     public DateTime? ConsumedAtUtc { get; set; }
 
-    public DateTime? LastCodeSentAtUtc { get; set; }
-
     public DateTime? VerificationCodeSentAtUtc { get; set; }
-
-    public DateTime? RegistrationCodeSentAtUtc { get; set; }
 }

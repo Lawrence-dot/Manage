@@ -1,3 +1,4 @@
+
 using LManage.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -24,7 +25,7 @@ internal sealed class RegistrationChallengeConfiguration
         builder.Property(x => x.VerificationCodeHash)
             .HasMaxLength(64);
 
-        builder.Property(x => x.RegistrationCodeHash)
+        builder.Property(x => x.RegistrationTokenHash)
             .HasMaxLength(64);
 
         // One active registration challenge per normalized email.
@@ -33,6 +34,6 @@ internal sealed class RegistrationChallengeConfiguration
 
         builder.HasIndex(x => x.VerificationCodeExpiresAtUtc);
 
-        builder.HasIndex(x => x.RegistrationCodeExpiresAtUtc);
+        builder.HasIndex(x => x.RegistrationTokenExpiresAtUtc);
     }
 }

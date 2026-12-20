@@ -1,3 +1,4 @@
+
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -6,7 +7,6 @@ using LManage.Application.Abstractions;
 using LManage.Application.Contracts;
 using LManage.Domain.Entities;
 using LManage.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -25,7 +25,7 @@ public sealed class AuthService(
     private static readonly TimeSpan VerificationCodeLifetime =
         TimeSpan.FromMinutes(10);
 
-    private static readonly TimeSpan RegistrationCodeLifetime =
+    private static readonly TimeSpan RegistrationTokenLifetime =
         TimeSpan.FromMinutes(15);
 
     private static readonly TimeSpan CodeResendCooldown =
@@ -35,7 +35,7 @@ public sealed class AuthService(
 
     private readonly JwtOptions _jwt = jwtOptions.Value;
 
-    // STEP 1: Request the first email verification code.
+    // STEP 1: Request email verification code.
 
     public async Task<RegistrationFlowResult> RequestEmailVerificationAsync(
         RequestEmailVerificationRequest request,
@@ -100,13 +100,10 @@ public sealed class AuthService(
 
         challenge.VerificationAttempts = 0;
 
-        // A new verification request restarts the registration flow.
+        // A new verification request restarts registration.
         challenge.EmailVerifiedAtUtc = null;
-
-        challenge.RegistrationCodeHash = null;
-        challenge.RegistrationCodeExpiresAtUtc = null;
-        challenge.RegistrationAttempts = 0;
-        challenge.RegistrationCodeSentAtUtc = null;
+        challenge.RegistrationTokenHash = null;
+        challenge.RegistrationTokenExpiresAtUtc = null;
         challenge.ConsumedAtUtc = null;
 
         challenge.VerificationCodeSentAtUtc = now;
@@ -163,7 +160,7 @@ public sealed class AuthService(
             (int)CodeResendCooldown.TotalSeconds);
     }
 
-    // STEP 2: Verify the email and send the registration code.
+    // STEP 2: Verify email and return registration token.
 
     public async Task<RegistrationFlowResult> ConfirmEmailVerificationAsync(
         ConfirmEmailVerificationRequest request,
@@ -189,7 +186,6 @@ public sealed class AuthService(
                 + "Request a new code and try again.");
         }
 
-        // Verify the first code.
         if (!CodeMatches(
             "email-verification",
             normalizedEmail,
@@ -206,92 +202,37 @@ public sealed class AuthService(
                 + "Request a new code and try again.");
         }
 
-        challenge.EmailVerifiedAtUtc ??= now;
+        // Generate a cryptographically secure registration token.
+        var registrationToken = GenerateRegistrationToken();
 
-        // If the registration code was recently sent, do not resend it.
-        if (challenge.RegistrationCodeSentAtUtc is { } lastSentAt)
-        {
-            var remaining = GetRemainingCooldown(lastSentAt, now);
+        challenge.EmailVerifiedAtUtc = now;
 
-            if (remaining > 0)
-            {
-                return RegistrationFlowResult.Success(
-                    "Your email is confirmed. A registration code "
-                    + "has already been sent.",
-                    remaining);
-            }
-        }
+        // The verification code cannot be reused.
+        challenge.VerificationCodeHash = null;
+        challenge.VerificationCodeExpiresAtUtc = null;
 
-        // Generate a DIFFERENT code for account registration.
-        var registrationCode = GenerateCode();
+        // Store only the hash of the registration token.
+        challenge.RegistrationTokenHash =
+            HashRegistrationToken(registrationToken);
 
-        challenge.RegistrationCodeHash =
-            HashCode("registration", normalizedEmail, registrationCode);
+        challenge.RegistrationTokenExpiresAtUtc =
+            now.Add(RegistrationTokenLifetime);
 
-        challenge.RegistrationCodeExpiresAtUtc =
-            now.Add(RegistrationCodeLifetime);
-
-        challenge.RegistrationAttempts = 0;
-        challenge.RegistrationCodeSentAtUtc = now;
         challenge.UpdatedAtUtc = now;
 
         await db.SaveChangesAsync(cancellationToken);
 
-        try
-        {
-            var body =
-                $"Your LManage registration code is {registrationCode}."
-                + "\n\n"
-                + "Enter this six-digit registration code in LManage "
-                + "to complete your account setup."
-                + "\n\n"
-                + "The code expires in 15 minutes."
-                + "\n\n"
-                + "If you did not request this code, you can ignore this email.";
-
-            await emailSender.SendAsync(
-                request.Email.Trim(),
-                "Complete your LManage registration",
-                body,
-                cancellationToken);
-        }
-        catch (OperationCanceledException)
-            when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(
-                exception,
-                "Failed to send registration code.");
-
-            challenge.RegistrationCodeHash = null;
-            challenge.RegistrationCodeExpiresAtUtc = null;
-            challenge.RegistrationCodeSentAtUtc = null;
-            challenge.UpdatedAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync(cancellationToken);
-
-            return RegistrationFlowResult.Failure(
-                "Your email was confirmed, but we could not send "
-                + "your registration code. Please retry after the "
-                + "resend cooldown.",
-                StatusCodes.Status503ServiceUnavailable);
-        }
-
         return RegistrationFlowResult.Success(
-            "Your email is confirmed. A registration code "
-            + "has been sent to your email address.",
-            (int)CodeResendCooldown.TotalSeconds);
+            "Your email has been verified. You can now complete registration.",
+            registrationToken: registrationToken);
     }
 
-    // STEP 3: Complete registration using the second code.
+    // STEP 3: Complete registration using the registration token.
 
     public async Task<AuthOperationResult> RegisterAsync(
         RegisterRequest request,
         CancellationToken cancellationToken)
     {
-        // Server-side password confirmation.
         if (!string.Equals(
             request.Password,
             request.ConfirmPassword,
@@ -313,30 +254,22 @@ public sealed class AuthService(
         if (challenge is null
             || challenge.EmailVerifiedAtUtc is null
             || challenge.ConsumedAtUtc is not null
-            || string.IsNullOrWhiteSpace(challenge.RegistrationCodeHash)
-            || challenge.RegistrationCodeExpiresAtUtc is null
-            || challenge.RegistrationCodeExpiresAtUtc <= now
-            || challenge.RegistrationAttempts >= MaximumCodeAttempts)
+            || string.IsNullOrWhiteSpace(challenge.RegistrationTokenHash)
+            || challenge.RegistrationTokenExpiresAtUtc is null
+            || challenge.RegistrationTokenExpiresAtUtc <= now)
         {
             return AuthOperationResult.Failure(
-                "The registration code is invalid or expired. "
-                + "Verify your email and request a new code.");
+                "Your registration session is invalid or expired. "
+                + "Please verify your email again.");
         }
 
-        // Validate the second code.
-        if (!CodeMatches(
-            "registration",
-            normalizedEmail,
-            request.RegistrationCode,
-            challenge.RegistrationCodeHash))
+        // Validate the registration token.
+        if (!TokenMatches(
+            request.RegistrationToken,
+            challenge.RegistrationTokenHash))
         {
-            challenge.RegistrationAttempts++;
-            challenge.UpdatedAtUtc = now;
-
-            await db.SaveChangesAsync(cancellationToken);
-
             return AuthOperationResult.Failure(
-                "The registration code is invalid or expired.");
+                "Your registration session is invalid or expired.");
         }
 
         // Protect against duplicate account creation.
@@ -397,10 +330,10 @@ public sealed class AuthService(
             return AuthOperationResult.Failure(error);
         }
 
-        // Consume the registration code only after account creation.
+        // Consume the registration token after account creation.
         challenge.ConsumedAtUtc = now;
-        challenge.RegistrationCodeHash = null;
-        challenge.RegistrationCodeExpiresAtUtc = null;
+        challenge.RegistrationTokenHash = null;
+        challenge.RegistrationTokenExpiresAtUtc = null;
         challenge.UpdatedAtUtc = now;
 
         // Automatically sign in the newly registered user.
@@ -677,6 +610,39 @@ public sealed class AuthService(
         return RandomNumberGenerator
             .GetInt32(0, 1_000_000)
             .ToString("D6");
+    }
+
+    private static string GenerateRegistrationToken()
+    {
+        return Convert.ToBase64String(
+                RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+    }
+
+    private static string HashRegistrationToken(string token)
+    {
+        return Convert.ToHexString(
+            SHA256.HashData(
+                Encoding.UTF8.GetBytes(token)));
+    }
+
+    private static bool TokenMatches(
+        string suppliedToken,
+        string storedHash)
+    {
+        if (string.IsNullOrWhiteSpace(suppliedToken))
+            return false;
+
+        var expected = Convert.FromHexString(storedHash);
+
+        var actual = SHA256.HashData(
+            Encoding.UTF8.GetBytes(suppliedToken));
+
+        return CryptographicOperations.FixedTimeEquals(
+            expected,
+            actual);
     }
 
     private static string NormalizeEmail(string email)
