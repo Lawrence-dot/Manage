@@ -1,3 +1,4 @@
+// src/features/dashboard/Dashboard.jsx
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader, StatCard, LoadingState, ErrorState } from '../../components/ui';
@@ -10,6 +11,8 @@ import { CreditUtilisationCard } from './components/CreditUtilisationCard';
 import { DebtAgingChart } from './components/DebtAgingChart';
 import { PaymentsDonut } from './components/PaymentsDonut';
 import { TopList } from './components/TopList';
+import { AiChatWidget } from './components/AiChatWidget';
+import { DailyReminders } from './components/DailyReminders';
 import {
   COLORS, pick, unwrap, sumAmounts, mapCashFlowMonth,
 } from './dashboardHelpers';
@@ -19,7 +22,6 @@ import { transactionsService } from '../../services/transactions';
 import { creditManagementService } from '../../services/creditManagement';
 import { paymentsService } from '../../services/payments';
 import { formatNaira, daysUntil } from '../../lib/utils';
-import { AiChatWidget } from "./components/AiChatWidget";
 
 export function Dashboard() {
   const [range, setRange] = useState(initDateRange());
@@ -210,6 +212,7 @@ export function Dashboard() {
 
   return (
     <>
+      <DailyReminders />
       <PageHeader
         title="Dashboard"
         description="Your money at a glance."
@@ -253,7 +256,7 @@ export function Dashboard() {
         }}
       />
 
-       {/* AI chat — quick questions about the data above */}
+      {/* AI chat — quick questions about the data above */}
       <AiChatWidget />
 
       {/* Charts row 1 */}
