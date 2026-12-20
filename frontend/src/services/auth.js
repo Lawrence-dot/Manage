@@ -17,7 +17,7 @@ export const authService = {
   confirmEmail: async ({ email, code }) => {
     const { data } = await api.post(
       '/auth/registration/confirm-email',
-      { email, code },
+      { email, VerificationCode: code },
       OPEN
     );
     return data;
