@@ -1,3 +1,4 @@
+// src/components/ui/Button.jsx
 import { cn } from '../../lib/utils';
 
 export function Button({ variant = 'primary', size = 'md', className, ...props }) {
@@ -11,11 +12,11 @@ export function Button({ variant = 'primary', size = 'md', className, ...props }
   };
 
   const variants = {
-    primary: 'bg-[#0e8f6e] text-white hover:bg-[#0a7a5e] active:bg-[#0a7a5e]',
-    secondary: 'bg-[#eef0f4] text-[#14181f] hover:bg-[#e2e5ec] active:bg-[#e2e5ec]',
-    ghost: 'text-[#14181f] hover:bg-[#eef0f4] active:bg-[#eef0f4]',
+    primary: 'bg-[#0e8f6e] text-white hover:bg-[#0a7a5e] active:bg-[#0a7a5e] dark:bg-[#21d19f] dark:text-[#14181f] dark:hover:bg-[#45b69c]',
+    secondary: 'bg-surface-2 text-ink hover:bg-line active:bg-line',
+    ghost: 'text-ink hover:bg-surface-2 active:bg-surface-2',
     danger: 'bg-[#c73838] text-white hover:bg-[#b02e2e] active:bg-[#b02e2e]',
-    outline: 'border border-[#e2e5ec] bg-white text-[#14181f] hover:bg-[#f7f8fa] active:bg-[#eef0f4]',
+    outline: 'border border-line bg-paper text-ink hover:bg-surface active:bg-surface-2',
   };
 
   return (

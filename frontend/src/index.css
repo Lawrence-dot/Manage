@@ -148,7 +148,3 @@
     }
   }
 }
-
-/* Quick conversion for any hardcoded bg-white in dashboard surfaces */
-.dark .bg-white { background-color: var(--surface); }
-.dark .text-white { color: var(--ink); }
