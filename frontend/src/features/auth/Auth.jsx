@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Eye, EyeOff, Check } from 'lucide-react';
 import { Button, Field, Input, Select, LoadingState, OtpInput } from '../../components/ui';
+import { PasswordStrength } from '../../components/ui/PasswordStrength';
 import { useAuth } from '../../contexts/AuthContext';
 import { cn } from '../../lib/utils';
 
@@ -160,8 +161,14 @@ export function SignIn() {
               </div>
             )}
             <Field label="Email" id="email" required error={errors.email?.message}>
-              <Input id="email" type="email" autoComplete="email" autoFocus
-                aria-invalid={Boolean(errors.email)} {...register('email')} />
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                aria-invalid={Boolean(errors.email)}
+                {...register('email')}
+              />
             </Field>
             <Field label="Password" id="password" required error={errors.password?.message}>
               <div className="relative">
@@ -201,9 +208,6 @@ export function SignIn() {
 
 /* --------------------------- SignUp (2 steps, single code) --------------------------- */
 
-const PASSWORD_HINT =
-  'At least 10 characters, with one uppercase letter, one lowercase letter, and one digit.';
-
 function validatePassword(pw) {
   if (!pw || pw.length < 10) return 'Password must be at least 10 characters.';
   if (!/[A-Z]/.test(pw)) return 'Password must include an uppercase letter.';
@@ -219,11 +223,9 @@ export function SignUp() {
     isAuthenticated, isLoading,
   } = useAuth();
 
-  // Two stages: 1 = verify email, 2 = complete registration
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState(Array(6).fill(''));
-  // registrationToken lives only in React state — never in localStorage or logs.
   const [registrationToken, setRegistrationToken] = useState(null);
   const [form, setForm] = useState({
     businessName: '',
@@ -301,7 +303,7 @@ export function SignUp() {
         setError(resp.message || 'Invalid or expired code.');
         return;
       }
-      const token = resp?.registrationToken ?? resp?.token ?? null;
+      const token = resp?.registrationToken ?? resp?.RegistrationToken ?? resp?.token ?? null;
       if (!token) {
         setError('Unexpected response from server. Please try again.');
         return;
@@ -339,7 +341,7 @@ export function SignUp() {
     setError('');
     setInfo('');
     setCode(Array(6).fill(''));
-    setRegistrationToken(null); // clear token when restarting
+    setRegistrationToken(null);
   };
 
   /* --- Stage 2: complete registration --- */
@@ -369,7 +371,7 @@ export function SignUp() {
     try {
       await registerUser({
         email,
-        registrationToken, // consumed by the backend
+        registrationToken,
         businessName: form.businessName.trim(),
         fullName: form.fullName.trim(),
         password: form.password,
@@ -377,10 +379,8 @@ export function SignUp() {
         phoneNumber: form.phoneNumber || undefined,
         preferredLanguage: form.preferredLanguage,
       });
-      // registerUser sets auth state via AuthContext — navigate away
       navigate('/app', { replace: true });
     } catch (err) {
-      // If backend says token expired/invalid → send user back to stage 1
       const msg = (err.message || '').toLowerCase();
       if (msg.includes('token') && (msg.includes('expired') || msg.includes('invalid'))) {
         setRegistrationToken(null);
@@ -413,14 +413,10 @@ export function SignUp() {
     );
   }
 
-  const stepTitle =
-    step === 1 ? 'Create your account'
-    : 'Set up your account';
-
-  const stepSubtitle =
-    step === 1
-      ? 'Start by verifying your email address.'
-      : 'Choose a password and enter your business details.';
+  const stepTitle = step === 1 ? 'Create your account' : 'Set up your account';
+  const stepSubtitle = step === 1
+    ? 'Start by verifying your email address.'
+    : 'Choose a password and enter your business details.';
 
   return (
     <div className="min-h-[calc(100vh-64px)] grid lg:grid-cols-2">
@@ -444,7 +440,6 @@ export function SignUp() {
 
           {step === 1 && (
             <>
-              {/* Email + request code */}
               <form onSubmit={handleRequestCode} className="space-y-5" noValidate>
                 <Field label="Email" id="email" required error={errors.email}>
                   <Input
@@ -463,7 +458,6 @@ export function SignUp() {
                 </Button>
               </form>
 
-              {/* Code input — only shown once a code has been sent (cooldown or info set) */}
               {(cooldown > 0 || info) && (
                 <form onSubmit={handleConfirmCode} className="mt-6 space-y-5" noValidate>
                   <div className="border-t border-line pt-5">
@@ -509,7 +503,8 @@ export function SignUp() {
 
               <Field label="Business name" id="businessName" required error={errors.businessName}>
                 <Input
-                  id="businessName" autoComplete="organization"
+                  id="businessName"
+                  autoComplete="organization"
                   placeholder="e.g. Adeola Stores"
                   value={form.businessName}
                   onChange={(e) => setField('businessName', e.target.value)}
@@ -519,7 +514,8 @@ export function SignUp() {
 
               <Field label="Full name" id="fullName" required error={errors.fullName}>
                 <Input
-                  id="fullName" autoComplete="name"
+                  id="fullName"
+                  autoComplete="name"
                   placeholder="e.g. Adeola Adebayo"
                   value={form.fullName}
                   onChange={(e) => setField('fullName', e.target.value)}
@@ -527,10 +523,11 @@ export function SignUp() {
                 />
               </Field>
 
-              <Field label="Password" id="password" required hint={PASSWORD_HINT} error={errors.password}>
+              <Field label="Password" id="password" required error={errors.password}>
                 <div className="relative">
                   <Input
-                    id="password" type={showPassword ? 'text' : 'password'}
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={form.password}
                     onChange={(e) => setField('password', e.target.value)}
@@ -546,12 +543,14 @@ export function SignUp() {
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+                <PasswordStrength password={form.password} />
               </Field>
 
               <Field label="Confirm password" id="confirmPassword" required error={errors.confirmPassword}>
                 <div className="relative">
                   <Input
-                    id="confirmPassword" type={showConfirm ? 'text' : 'password'}
+                    id="confirmPassword"
+                    type={showConfirm ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={form.confirmPassword}
                     onChange={(e) => setField('confirmPassword', e.target.value)}
@@ -571,7 +570,9 @@ export function SignUp() {
 
               <Field label="Phone number (optional)" id="phoneNumber" error={errors.phoneNumber}>
                 <Input
-                  id="phoneNumber" type="tel" autoComplete="tel"
+                  id="phoneNumber"
+                  type="tel"
+                  autoComplete="tel"
                   placeholder="+234 800 000 0000"
                   value={form.phoneNumber}
                   onChange={(e) => setField('phoneNumber', e.target.value)}
