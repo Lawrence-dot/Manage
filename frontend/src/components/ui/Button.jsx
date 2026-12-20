@@ -11,13 +11,13 @@ export function Button({ variant = 'primary', size = 'md', className, ...props }
     lg: 'h-12 px-6 text-base',
   };
 
-  const variants = {
-    primary: 'bg-[#0e8f6e] text-white hover:bg-[#0a7a5e] active:bg-[#0a7a5e] dark:bg-[#21d19f] dark:text-[#14181f] dark:hover:bg-[#45b69c]',
-    secondary: 'bg-surface-2 text-ink hover:bg-line active:bg-line',
-    ghost: 'text-ink hover:bg-surface-2 active:bg-surface-2',
-    danger: 'bg-[#c73838] text-white hover:bg-[#b02e2e] active:bg-[#b02e2e]',
-    outline: 'border border-line bg-paper text-ink hover:bg-surface active:bg-surface-2',
-  };
+const variants = {
+  primary: 'bg-accent text-white hover:bg-accent-hover active:bg-accent-hover',
+  secondary: 'bg-surface-2 text-ink hover:bg-line active:bg-line',
+  ghost: 'text-ink hover:bg-surface-2 active:bg-surface-2',
+  danger: 'bg-danger text-white hover:opacity-90 active:opacity-90',
+  outline: 'border border-line bg-paper text-ink hover:bg-surface active:bg-surface-2',
+};
 
   return (
     <button

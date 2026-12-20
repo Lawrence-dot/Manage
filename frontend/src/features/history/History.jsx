@@ -234,7 +234,7 @@ export function History() {
             <button
               onClick={handleExportPdf}
               disabled={isExporting}
-              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md border border-line bg-paper text-sm text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isExporting
                 ? <Loader2 size={14} className="animate-spin" />
@@ -304,7 +304,7 @@ export function History() {
         <select
           value={sort}
           onChange={(e) => { setSort(e.target.value); setPage(1); }}
-          className="h-10 px-3 rounded-md border border-line bg-white text-sm text-ink focus-visible:outline-none focus-visible:border-accent"
+          className="h-10 px-3 rounded-md border border-line bg-paper text-sm text-ink focus-visible:outline-none focus-visible:border-accent"
           aria-label="Sort order"
         >
           {SORT_OPTIONS.map((s) => (
@@ -324,7 +324,7 @@ export function History() {
                 'px-2.5 py-1 rounded-md text-xs border transition-colors',
                 activePreset === p.key
                   ? 'border-accent bg-accent/5 text-ink'
-                  : 'border-line bg-white text-muted hover:text-ink hover:border-muted'
+                  : 'border-line bg-paper text-muted hover:text-ink hover:border-muted'
               )}
             >
               {p.label}
@@ -385,7 +385,7 @@ export function History() {
           }
         />
       ) : (
-        <div className="rounded-lg border border-line bg-white overflow-hidden">
+        <div className="rounded-lg border border-line bg-paper overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[820px]">
               <thead>
@@ -473,14 +473,14 @@ export function History() {
               <button
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page <= 1 || query.isFetching}
-                className="px-3 py-1.5 text-sm rounded-md border border-line bg-white text-ink hover:bg-surface disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-3 py-1.5 text-sm rounded-md border border-line bg-paper text-ink hover:bg-surface disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 Previous
               </button>
               <button
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 disabled={page >= totalPages || query.isFetching}
-                className="px-3 py-1.5 text-sm rounded-md border border-line bg-white text-ink hover:bg-surface disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="px-3 py-1.5 text-sm rounded-md border border-line bg-paper text-ink hover:bg-surface disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 Next
               </button>

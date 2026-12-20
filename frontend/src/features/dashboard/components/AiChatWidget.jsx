@@ -173,7 +173,7 @@ export function AiChatWidget() {
 
   return (
     <section className="mt-8">
-      <div className="rounded-lg border border-line bg-white overflow-hidden">
+      <div className="rounded-lg border border-line bg-paper overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-line">
           <div className="flex items-center gap-3 min-w-0">
@@ -214,7 +214,7 @@ export function AiChatWidget() {
                     key={s}
                     type="button"
                     onClick={() => ask(s)}
-                    className="text-sm px-3 py-2 rounded-md border border-line bg-white text-ink hover:border-accent hover:bg-accent/5 transition-colors text-left"
+                    className="text-sm px-3 py-2 rounded-md border border-line bg-paper text-ink hover:border-accent hover:bg-accent/5 transition-colors text-left"
                   >
                     {s}
                   </button>
@@ -349,7 +349,7 @@ export function AiChatWidget() {
                   ? 'Ask a follow-up…'
                   : 'Ask about your business or record a transaction…'
               }
-              className="flex-1 h-11 px-3 rounded-md border border-line bg-white text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              className="flex-1 h-11 px-3 rounded-md border border-line bg-paper text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               aria-label="Message the AI advisor"
               disabled={loading}
               maxLength={2000}

@@ -72,7 +72,7 @@ export function TransactionDraftCard({
   const createdTxns = draft.createdTransactions ?? null;
 
   return (
-    <div className={cn('rounded-lg border bg-white overflow-hidden',
+    <div className={cn('rounded-lg border bg-paper overflow-hidden',
       isExpired ? 'border-danger/40' : isPending ? 'border-warning/40' : 'border-line')}>
       <div className={cn('flex items-center justify-between gap-2 border-b border-line', cardPad)}>
         <div className="flex items-center gap-2 min-w-0">
@@ -182,7 +182,7 @@ export function TransactionDraftCard({
               type="button"
               onClick={onCancel}
               disabled={isConfirming || isCancelling}
-              className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-12 px-4 rounded-md text-sm text-muted hover:text-ink hover:bg-white border border-line transition-colors disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-12 px-4 rounded-md text-sm text-muted hover:text-ink hover:bg-paper border border-line transition-colors disabled:opacity-50"
             >
               {isCancelling ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
               {isCancelling ? 'Cancelling…' : 'Cancel draft'}

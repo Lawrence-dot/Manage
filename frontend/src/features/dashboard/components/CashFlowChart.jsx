@@ -20,7 +20,7 @@ export function CashFlowChart({
   );
 
   return (
-    <div className="lg:col-span-2 rounded-lg border border-line bg-white p-5">
+    <div className="lg:col-span-2 rounded-lg border border-line bg-paper p-5">
       <div className="flex items-baseline justify-between mb-4">
         <h2 className="font-display text-lg text-ink">Cash flow</h2>
         <span className="text-xs text-muted">{period}</span>

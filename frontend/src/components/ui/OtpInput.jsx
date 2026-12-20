@@ -181,7 +181,7 @@ export function OtpInput({
               disabled={disabled}
               aria-label={`Digit ${i + 1} of ${length}`}
               className={cn(
-                'w-11 h-14 text-center text-lg font-display tabular rounded-md border bg-white text-ink',
+                'w-11 h-14 text-center text-lg font-display tabular rounded-md border bg-paper text-ink',
                 'transition-[border-color,box-shadow,background-color] duration-150 ease-out',
                 'focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20',
                 // Filled-but-not-focused: subtle surface tint so you can see the progress

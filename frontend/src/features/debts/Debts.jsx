@@ -166,7 +166,7 @@ export function Debts() {
           <select
             value={dateField}
             onChange={(e) => setDateField(e.target.value)}
-            className="h-10 px-3 rounded-md border border-line bg-white text-sm text-ink focus-visible:outline-none focus-visible:border-accent"
+            className="h-10 px-3 rounded-md border border-line bg-paper text-sm text-ink focus-visible:outline-none focus-visible:border-accent"
             aria-label="Date field"
           >
             {DATE_FIELDS.map((d) => (
@@ -179,7 +179,7 @@ export function Debts() {
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value)}
-          className="h-10 px-3 rounded-md border border-line bg-white text-sm text-ink focus-visible:outline-none focus-visible:border-accent"
+          className="h-10 px-3 rounded-md border border-line bg-paper text-sm text-ink focus-visible:outline-none focus-visible:border-accent"
           aria-label="Sort"
         >
           {SORTS.map((s) => (

@@ -102,7 +102,7 @@ export function Reports() {
             <button
               onClick={() => runExport('csv')}
               disabled={exportingKind != null}
-              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 h-11 px-4 rounded-md border border-line bg-paper text-sm text-ink hover:bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {exportingKind === 'csv'
                 ? <Loader2 size={14} className="animate-spin" />
@@ -248,7 +248,7 @@ function CashFlowReport({ items }) {
   }));
 
   return (
-    <div className="rounded-lg border border-line bg-white p-5">
+    <div className="rounded-lg border border-line bg-paper p-5">
       <div className="h-72">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
@@ -279,7 +279,7 @@ function CustomerPerformanceReport({ items }) {
     return <p className="text-sm text-muted py-8 text-center">Not enough customer history yet.</p>;
   }
   return (
-    <div className="rounded-lg border border-line bg-white overflow-hidden">
+    <div className="rounded-lg border border-line bg-paper overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-sm min-w-[700px]">
           <thead>
@@ -331,7 +331,7 @@ function ReportTable({ reportKey, items }) {
   const isPayables = reportKey === 'payables';
 
   return (
-    <div className="rounded-lg border border-line bg-white overflow-hidden">
+    <div className="rounded-lg border border-line bg-paper overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-sm min-w-[640px]">
           <thead>

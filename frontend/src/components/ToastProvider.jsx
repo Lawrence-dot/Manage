@@ -13,7 +13,7 @@ const ICONS = {
 };
 
 const TONES = {
-  info: 'border-line bg-white text-ink',
+  info: 'border-line bg-paper text-ink',
   success: 'border-success/30 bg-success/5 text-ink',
   warning: 'border-warning/30 bg-warning/5 text-ink',
   danger: 'border-danger/30 bg-danger/5 text-ink',

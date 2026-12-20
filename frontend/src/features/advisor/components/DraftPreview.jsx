@@ -47,7 +47,7 @@ export function DraftPreview({ draftId, initialDraft = null, compact = false }) 
     if (draftQ.isLoading) {
       return (
         <div className="mt-3 pl-9">
-          <div className="rounded-lg border border-line bg-white p-3 text-xs text-muted">
+          <div className="rounded-lg border border-line bg-paper p-3 text-xs text-muted">
             Loading draft…
           </div>
         </div>

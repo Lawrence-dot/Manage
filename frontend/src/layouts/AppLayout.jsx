@@ -72,7 +72,7 @@ export function AppLayout() {
   return (
     <div className="min-h-screen bg-surface flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-64 flex-col bg-white border-r border-line fixed inset-y-0">
+      <aside className="hidden lg:flex w-64 flex-col bg-paper border-r border-line fixed inset-y-0">
         <Link
           to="/app"
           className="h-16 flex items-center px-6 border-b border-line"
@@ -144,13 +144,13 @@ export function AppLayout() {
             aria-hidden="true"
           />
           <aside
-            className="lg:hidden fixed inset-y-0 left-0 z-50 w-72 flex flex-col shadow-2xl bg-white"
+            className="lg:hidden fixed inset-y-0 left-0 z-50 w-72 flex flex-col shadow-2xl bg-paper"
             style={{ backgroundColor: '#ffffff' }}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
           >
-            <div className="h-16 flex items-center justify-between px-6 border-b border-line bg-white">
+            <div className="h-16 flex items-center justify-between px-6 border-b border-line bg-paper">
               <Link
                 to="/app"
                 onClick={() => setMobileOpen(false)}
@@ -167,7 +167,7 @@ export function AppLayout() {
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5 bg-white">
+            <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-0.5 bg-paper">
               {nav.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
@@ -194,7 +194,7 @@ export function AppLayout() {
               ))}
             </nav>
 
-            <div className="border-t border-line p-3 bg-white">
+            <div className="border-t border-line p-3 bg-paper">
               <div className="flex items-center gap-3 px-3 py-2">
                 <div
                   className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center text-sm font-medium shrink-0"
@@ -225,7 +225,7 @@ export function AppLayout() {
 
       {/* Main */}
       <div className="flex-1 lg:ml-64 min-w-0">
-        <header className="lg:hidden sticky top-0 z-30 bg-white border-b border-line h-16 flex items-center justify-between px-4">
+        <header className="lg:hidden sticky top-0 z-30 bg-paper border-b border-line h-16 flex items-center justify-between px-4">
           <button
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"

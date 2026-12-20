@@ -29,7 +29,7 @@ export function Modal({ open, onClose, title, description, children, size = 'md'
         >
           <motion.div
             className={cn(
-              'w-full bg-white rounded-t-lg sm:rounded-lg shadow-xl max-h-[92vh] overflow-y-auto',
+              'w-full bg-paper rounded-t-lg sm:rounded-lg shadow-xl max-h-[92vh] overflow-y-auto',
               sizes[size]
             )}
             initial={{ y: 16, opacity: 0 }}

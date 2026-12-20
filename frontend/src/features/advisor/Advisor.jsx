@@ -251,7 +251,7 @@ export function Advisor() {
   return (
     <div className="-mx-4 sm:-mx-8 -my-6 h-[calc(100vh-4rem)] lg:h-screen flex bg-paper">
       {/* Sidebar — conversation history */}
-      <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-white flex-col shrink-0">
+      <aside className="hidden md:flex w-64 lg:w-72 border-r border-line bg-paper flex-col shrink-0">
         <div className="p-3 border-b border-line">
           <Button onClick={handleNewChat} className="w-full">
             <Plus size={16} /> New chat
@@ -295,7 +295,7 @@ export function Advisor() {
 
       {/* Chat area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="border-b border-line bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <header className="border-b border-line bg-paper px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
               className="h-9 w-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0"
@@ -398,7 +398,7 @@ export function Advisor() {
           <div ref={messagesEndRef} />
         </div>
 
-        <div className="border-t border-line bg-white px-4 sm:px-6 py-3">
+        <div className="border-t border-line bg-paper px-4 sm:px-6 py-3">
           <form onSubmit={handleSubmit} className="flex gap-2">
             <input
               ref={inputRef}
@@ -409,7 +409,7 @@ export function Advisor() {
                   ? 'Ask a follow-up question…'
                   : 'Ask about your finances or record a transaction…'
               }
-              className="flex-1 h-11 px-3 rounded-md border border-line bg-white text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              className="flex-1 h-11 px-3 rounded-md border border-line bg-paper text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               aria-label="Message the AI advisor"
               disabled={isSending || isLoadingConversation}
               maxLength={2000}
@@ -456,7 +456,7 @@ function EmptyState({ onAsk }) {
             key={s}
             type="button"
             onClick={() => onAsk(s)}
-            className="text-left text-sm px-4 py-3 rounded-md border border-line bg-white text-ink hover:border-accent hover:bg-accent/5 transition-colors"
+            className="text-left text-sm px-4 py-3 rounded-md border border-line bg-paper text-ink hover:border-accent hover:bg-accent/5 transition-colors"
           >
             {s}
           </button>

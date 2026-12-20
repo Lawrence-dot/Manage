@@ -5,7 +5,7 @@ export function TopList({ title, subtitle, items, color, emptyText, linkTo, item
   const max = items[0]?.total || 1;
 
   return (
-    <div className="rounded-lg border border-line bg-white p-5">
+    <div className="rounded-lg border border-line bg-paper p-5">
       <div className="flex items-baseline justify-between mb-4">
         <div>
           <h2 className="font-display text-lg text-ink">{title}</h2>

@@ -8,7 +8,7 @@ export function DebtAgingChart({ data }) {
   const isEmpty = data.every((a) => a.total === 0);
 
   return (
-    <div className="lg:col-span-2 rounded-lg border border-line bg-white p-5">
+    <div className="lg:col-span-2 rounded-lg border border-line bg-paper p-5">
       <div className="flex items-baseline justify-between mb-4">
         <h2 className="font-display text-lg text-ink">Debt aging</h2>
         <span className="text-xs text-muted">How old your receivables are</span>

@@ -33,7 +33,7 @@ function ThemePicker() {
               'w-full flex items-start gap-3 p-4 rounded-lg border text-left transition-colors min-h-[64px]',
               active
                 ? 'border-accent bg-accent/5'
-                : 'border-line bg-white hover:bg-surface hover:border-muted'
+                : 'border-line bg-paper hover:bg-surface hover:border-muted'
             )}
             aria-pressed={active}
           >
@@ -53,7 +53,7 @@ function ThemePicker() {
             <span
               className={cn(
                 'h-4 w-4 rounded-full border-2 shrink-0 mt-0.5 transition-colors',
-                active ? 'border-accent bg-accent' : 'border-line bg-white'
+                active ? 'border-accent bg-accent' : 'border-line bg-paper'
               )}
               aria-hidden
             />
@@ -110,7 +110,7 @@ function Toggle({ checked, onChange, disabled, label }) {
     >
       <span
         className={cn(
-          'h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200',
+          'h-4 w-4 rounded-full bg-paper shadow-sm transition-transform duration-200',
           checked ? 'translate-x-5' : 'translate-x-0'
         )}
       />
@@ -173,7 +173,7 @@ function NotificationPreferencesPanel() {
   return (
     <div className="max-w-xl space-y-6">
       {/* Delivery channels */}
-      <div className="rounded-lg border border-line bg-white p-6">
+      <div className="rounded-lg border border-line bg-paper p-6">
         <h2 className="font-display text-lg text-ink">Delivery channels</h2>
         <p className="text-sm text-muted mt-1 mb-4">
           Where notifications are sent. At least one channel should be on.
@@ -200,7 +200,7 @@ function NotificationPreferencesPanel() {
       </div>
 
       {/* What you're notified about */}
-      <div className="rounded-lg border border-line bg-white p-6">
+      <div className="rounded-lg border border-line bg-paper p-6">
         <h2 className="font-display text-lg text-ink">What you're notified about</h2>
         <p className="text-sm text-muted mt-1 mb-4">
           Choose which events trigger notifications.
@@ -333,7 +333,7 @@ export function Settings() {
 
       {/* ---------- Your profile ---------- */}
       {tab === 'profile' && (
-        <div className="rounded-lg border border-line bg-white p-6 max-w-xl space-y-4">
+        <div className="rounded-lg border border-line bg-paper p-6 max-w-xl space-y-4">
           {userQ.isLoading ? <LoadingState /> : (
             <>
               <Field label="Full name" id="fullName">
@@ -384,7 +384,7 @@ export function Settings() {
 
       {/* ---------- Business ---------- */}
       {tab === 'business' && (
-        <div className="rounded-lg border border-line bg-white p-6 max-w-xl space-y-4">
+        <div className="rounded-lg border border-line bg-paper p-6 max-w-xl space-y-4">
           {businessQ.isLoading ? <LoadingState /> : (
             <>
               <Field label="Business name" id="bizName">
@@ -442,7 +442,7 @@ export function Settings() {
 
       {/* ---------- Appearance ---------- */}
       {tab === 'appearance' && (
-        <div className="rounded-lg border border-line bg-white p-6 max-w-xl space-y-5">
+        <div className="rounded-lg border border-line bg-paper p-6 max-w-xl space-y-5">
           <div>
             <h2 className="font-display text-lg text-ink">Theme</h2>
             <p className="text-sm text-muted mt-1">
@@ -462,7 +462,7 @@ export function Settings() {
 
       {/* ---------- Security ---------- */}
       {tab === 'security' && (
-        <div className="rounded-lg border border-line bg-white p-6 max-w-xl space-y-4">
+        <div className="rounded-lg border border-line bg-paper p-6 max-w-xl space-y-4">
           <p className="text-sm text-muted">
             Changing your password will sign you out of every device.
           </p>

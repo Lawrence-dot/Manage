@@ -5,7 +5,7 @@ import { formatNaira } from '../../../lib/utils';
 
 export function CreditUtilisationCard({ data, rate, hasLimits, onManageLimits }) {
   return (
-    <div className="rounded-lg border border-line bg-white p-5">
+    <div className="rounded-lg border border-line bg-paper p-5">
       <div className="flex items-baseline justify-between mb-4">
         <h2 className="font-display text-lg text-ink">Credit utilisation</h2>
         <button

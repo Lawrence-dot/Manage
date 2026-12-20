@@ -4,7 +4,7 @@ import { formatNaira } from '../../../lib/utils';
 
 export function PaymentsDonut({ data, hasCredit, collectionRatio }) {
   return (
-    <div className="rounded-lg border border-line bg-white p-5">
+    <div className="rounded-lg border border-line bg-paper p-5">
       <h2 className="font-display text-lg text-ink mb-4">Payments vs new credit</h2>
       {data.length === 0 ? (
         <p className="text-sm text-muted py-8 text-center">

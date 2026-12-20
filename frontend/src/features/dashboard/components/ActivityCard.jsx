@@ -2,7 +2,7 @@ import { formatNaira } from '../../../lib/utils';
 
 export function ActivityCard({ label, value, count, color, icon: Icon }) {
   return (
-    <div className="rounded-lg border border-line bg-white p-5">
+    <div className="rounded-lg border border-line bg-paper p-5">
       <div className="flex items-center gap-2">
         <span
           className="h-8 w-8 rounded-full flex items-center justify-center"

@@ -99,7 +99,7 @@ export function DateRangeFilter({ value, onChange }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors max-w-[220px]"
+        className="inline-flex items-center gap-2 h-11 px-4 rounded-md border border-line bg-paper text-sm text-ink hover:bg-surface transition-colors max-w-[220px]"
         aria-haspopup="dialog"
         aria-expanded={open}
       >
@@ -118,7 +118,7 @@ export function DateRangeFilter({ value, onChange }) {
         >
           <div
             className={cn(
-              'bg-white shadow-xl w-full sm:max-w-md',
+              'bg-paper shadow-xl w-full sm:max-w-md',
               'rounded-t-lg sm:rounded-lg',
               'max-h-[85vh] overflow-y-auto',
               'p-4 sm:p-5'
@@ -148,7 +148,7 @@ export function DateRangeFilter({ value, onChange }) {
                     'px-3 py-2 text-sm rounded-md border transition-colors min-h-[44px]',
                     value.preset === p.key
                       ? 'border-accent bg-accent/5 text-ink font-medium'
-                      : 'border-line bg-white text-muted hover:text-ink hover:border-muted'
+                      : 'border-line bg-paper text-muted hover:text-ink hover:border-muted'
                   )}
                 >
                   {p.label}
@@ -172,7 +172,7 @@ export function DateRangeFilter({ value, onChange }) {
                     value={value.customFrom}
                     onChange={handleCustomFrom}
                     max={value.customTo || undefined}
-                    className="w-full h-11 px-3 text-sm rounded-md border border-line bg-white text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    className="w-full h-11 px-3 text-sm rounded-md border border-line bg-paper text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   />
                 </div>
                 <div>
@@ -185,7 +185,7 @@ export function DateRangeFilter({ value, onChange }) {
                     value={value.customTo}
                     onChange={handleCustomTo}
                     min={value.customFrom || undefined}
-                    className="w-full h-11 px-3 text-sm rounded-md border border-line bg-white text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    className="w-full h-11 px-3 text-sm rounded-md border border-line bg-paper text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   />
                 </div>
               </div>

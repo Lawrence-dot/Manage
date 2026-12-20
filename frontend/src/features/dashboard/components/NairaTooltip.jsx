@@ -3,7 +3,7 @@ import { formatNaira } from '../../../lib/utils';
 export function NairaTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-line rounded-md shadow-lg p-3 text-xs">
+    <div className="bg-paper border border-line rounded-md shadow-lg p-3 text-xs">
       {label && <p className="font-medium text-ink mb-2">{label}</p>}
       {payload.map((entry, i) => (
         <p key={i} className="flex items-center justify-between gap-4">
