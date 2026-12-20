@@ -1,5 +1,6 @@
+// src/layouts/PublicLayout.jsx
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { Button } from '../components/ui';
 import { Logo } from '../components/Logo';
@@ -12,23 +13,51 @@ export function PublicLayout() {
   const hideFooter = location.pathname === '/signin' || location.pathname === '/signup';
 
   const links = [
-    { label: 'Product', href: '#product' },
-    { label: 'How it works', href: '#how' },
-    { label: 'FAQ', href: '#faq' },
+    { label: 'Product', href: '/#product', hash: 'product' },
+    { label: 'How it works', href: '/#how', hash: 'how' },
+    { label: 'FAQ', href: '/#faq', hash: 'faq' },
   ];
+
+  // Scroll to the hash section after navigation, if present
+  useEffect(() => {
+    if (!location.hash) return;
+    const id = location.hash.replace('#', '');
+    // Give the landing page a tick to mount before looking for the element
+    const t = setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+    return () => clearTimeout(t);
+  }, [location.hash, location.pathname]);
+
+  // Close the mobile menu on route change
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
+
+  const handleNavClick = () => setOpen(false);
 
   return (
     <div className="min-h-screen flex flex-col bg-paper">
       <header className="sticky top-0 z-40 bg-paper/90 backdrop-blur border-b border-line">
         <div className="mx-auto max-w-page px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link
-            to="/"
-            className="flex items-center"
-            aria-label="LManage home"
-          >
+          <Link to="/" className="flex items-center" aria-label="LManage home">
             <Logo variant="full" className="h-7 w-auto" />
           </Link>
 
+          <nav className="hidden md:flex items-center gap-8" aria-label="Primary">
+            {links.map((l) => (
+              <Link
+                key={l.href}
+                to={l.href}
+                className="text-sm text-muted hover:text-ink transition-colors"
+              >
+                {l.label}
+              </Link>
+            ))}
+          </nav>
 
           <div className="hidden md:flex items-center gap-2">
             {isAuthenticated ? (
@@ -60,26 +89,26 @@ export function PublicLayout() {
         {open && (
           <div className="md:hidden border-t border-line px-4 py-4 space-y-2">
             {links.map((l) => (
-              <a
+              <Link
                 key={l.href}
-                href={l.href}
-                onClick={() => setOpen(false)}
+                to={l.href}
+                onClick={handleNavClick}
                 className="block py-2 text-ink"
               >
                 {l.label}
-              </a>
+              </Link>
             ))}
             <div className="pt-2 flex gap-2">
               {isAuthenticated ? (
-                <Link to="/app" className="flex-1" onClick={() => setOpen(false)}>
+                <Link to="/app" className="flex-1" onClick={handleNavClick}>
                   <Button className="w-full">Open dashboard</Button>
                 </Link>
               ) : (
                 <>
-                  <Link to="/signin" className="flex-1" onClick={() => setOpen(false)}>
+                  <Link to="/signin" className="flex-1" onClick={handleNavClick}>
                     <Button variant="outline" className="w-full">Sign in</Button>
                   </Link>
-                  <Link to="/signup" className="flex-1" onClick={() => setOpen(false)}>
+                  <Link to="/signup" className="flex-1" onClick={handleNavClick}>
                     <Button className="w-full">Get started</Button>
                   </Link>
                 </>
@@ -99,6 +128,12 @@ export function PublicLayout() {
 }
 
 function Footer() {
+  const links = [
+    { label: 'Features', href: '/#product' },
+    { label: 'How it works', href: '/#how' },
+    { label: 'FAQ', href: '/#faq' },
+  ];
+
   return (
     <footer className="border-t border-line bg-surface">
       <div className="mx-auto max-w-page px-4 sm:px-6 py-12 grid gap-8 md:grid-cols-4">
@@ -112,9 +147,13 @@ function Footer() {
         <div>
           <p className="text-xs font-medium uppercase tracking-wider text-muted">Product</p>
           <ul className="mt-3 space-y-2 text-sm">
-            <li><a href="#product" className="text-ink hover:text-accent">Features</a></li>
-            <li><a href="#how" className="text-ink hover:text-accent">How it works</a></li>
-            <li><a href="#faq" className="text-ink hover:text-accent">FAQ</a></li>
+            {links.map((l) => (
+              <li key={l.href}>
+                <Link to={l.href} className="text-ink hover:text-accent">
+                  {l.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
         <div>
