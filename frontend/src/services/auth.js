@@ -4,14 +4,22 @@ import { api } from '../lib/api';
 const OPEN = { _skipAuth: true, withCredentials: true };
 
 export const authService = {
-  // Registration flow
+  // ---- Registration flow ----
   requestVerification: async (email) => {
-    const { data } = await api.post('/auth/request-email-verification', { email }, OPEN);
+    const { data } = await api.post(
+      '/auth/registration/request-verification',
+      { email },
+      OPEN
+    );
     return data;
   },
 
   confirmEmail: async ({ email, code }) => {
-    const { data } = await api.post('/auth/confirm-email', { email, code }, OPEN);
+    const { data } = await api.post(
+      '/auth/registration/confirm-email',
+      { email, code },
+      OPEN
+    );
     return data;
   },
 
@@ -20,15 +28,17 @@ export const authService = {
     return data;
   },
 
-  // Existing endpoints
+  // ---- Existing auth ----
   login: async (payload) => {
     const { data } = await api.post('/auth/login', payload, OPEN);
     return data;
   },
+
   refresh: async () => {
     const { data } = await api.post('/auth/refresh', null, OPEN);
     return data;
   },
+
   logout: async () => {
     await api.post('/auth/logout', null, OPEN);
   },
