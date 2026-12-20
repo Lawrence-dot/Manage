@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Calendar, ChevronDown } from 'lucide-react';
+// src/features/dashboard/DateRangeFilter.jsx
+import { useState, useEffect } from 'react';
+import { Calendar, ChevronDown, X } from 'lucide-react';
 import { cn, formatDate } from '../../lib/utils';
 
 const PRESETS = [
@@ -41,9 +42,9 @@ export function computeRange(presetKey, customFrom, customTo) {
   return { from: null, to: null };
 }
 
-export function initDateRange() {
-  const range = computeRange('last-30');
-  return { preset: 'last-30', customFrom: '', customTo: '', ...range };
+export function initDateRange(presetKey = 'last-30') {
+  const range = computeRange(presetKey);
+  return { preset: presetKey, customFrom: '', customTo: '', ...range };
 }
 
 export function periodLabel(range) {
@@ -85,79 +86,124 @@ export function DateRangeFilter({ value, onChange }) {
       : 'Custom'
   );
 
+  // Close on Escape
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
   return (
-    <div className="relative">
+    <>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-2 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors"
-        aria-haspopup="menu"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-2 h-11 px-4 rounded-md border border-line bg-white text-sm text-ink hover:bg-surface transition-colors max-w-[220px]"
+        aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <Calendar size={16} className="text-muted" />
-        <span>{buttonLabel}</span>
-        <ChevronDown size={14} className="text-muted" />
+        <Calendar size={16} className="text-muted shrink-0" />
+        <span className="truncate">{buttonLabel}</span>
+        <ChevronDown size={14} className="text-muted shrink-0" />
       </button>
 
       {open && (
-        <>
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-ink/40 p-0 sm:p-4"
+          onClick={() => setOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select date range"
+        >
           <div
-            className="fixed inset-0 z-30"
-            onClick={() => setOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            className="absolute right-0 top-full mt-1 z-40 w-72 bg-white border border-line rounded-md shadow-lg p-3"
-            role="menu"
+            className={cn(
+              'bg-white shadow-xl w-full sm:max-w-md',
+              'rounded-t-lg sm:rounded-lg',
+              'max-h-[85vh] overflow-y-auto',
+              'p-4 sm:p-5'
+            )}
+            onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-1">
+            {/* Header — visible only on mobile for affordance */}
+            <div className="flex items-center justify-between mb-3 sm:hidden">
+              <p className="font-display text-lg text-ink">Date range</p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="p-2 -m-2 text-muted hover:text-ink rounded"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Preset pills — wrap on mobile */}
+            <div className="flex flex-wrap gap-2 mb-4">
               {PRESETS.map((p) => (
                 <button
                   key={p.key}
                   onClick={() => handlePreset(p.key)}
                   className={cn(
-                    'w-full text-left px-3 py-2 text-sm rounded-md transition-colors',
+                    'px-3 py-2 text-sm rounded-md border transition-colors min-h-[44px]',
                     value.preset === p.key
-                      ? 'bg-surface-2 text-ink font-medium'
-                      : 'text-muted hover:text-ink hover:bg-surface'
+                      ? 'border-accent bg-accent/5 text-ink font-medium'
+                      : 'border-line bg-white text-muted hover:text-ink hover:border-muted'
                   )}
-                  role="menuitem"
                 >
                   {p.label}
                 </button>
               ))}
             </div>
 
-            <div className="mt-3 pt-3 border-t border-line">
-              <p className="text-xs font-medium text-muted mb-2">Custom range</p>
-              <div className="grid grid-cols-2 gap-2">
+            {/* Divider */}
+            <div className="border-t border-line pt-4">
+              <p className="text-xs font-medium uppercase tracking-wider text-muted mb-3">
+                Custom range
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="dr-from" className="text-xs text-muted block mb-1">From</label>
+                  <label htmlFor="dr-from" className="text-xs text-muted block mb-1.5">
+                    From
+                  </label>
                   <input
                     id="dr-from"
                     type="date"
                     value={value.customFrom}
                     onChange={handleCustomFrom}
                     max={value.customTo || undefined}
-                    className="w-full h-9 px-2 text-sm rounded border border-line bg-white text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    className="w-full h-11 px-3 text-sm rounded-md border border-line bg-white text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   />
                 </div>
                 <div>
-                  <label htmlFor="dr-to" className="text-xs text-muted block mb-1">To</label>
+                  <label htmlFor="dr-to" className="text-xs text-muted block mb-1.5">
+                    To
+                  </label>
                   <input
                     id="dr-to"
                     type="date"
                     value={value.customTo}
                     onChange={handleCustomTo}
                     min={value.customFrom || undefined}
-                    className="w-full h-9 px-2 text-sm rounded border border-line bg-white text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    className="w-full h-11 px-3 text-sm rounded-md border border-line bg-white text-ink focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
                   />
                 </div>
               </div>
             </div>
+
+            {/* Footer action */}
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-4 py-2 rounded-md text-sm font-medium bg-accent text-white hover:bg-accent-hover transition-colors min-h-[44px]"
+              >
+                Done
+              </button>
+            </div>
           </div>
-        </>
+        </div>
       )}
-    </div>
+    </>
   );
 }
