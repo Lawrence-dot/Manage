@@ -3,7 +3,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  Send, MessageSquareText, ArrowRight, Loader2, AlertTriangle,
+  Send, MessageSquareText, ArrowRight, Loader2, AlertTriangle, Sparkles,
 } from 'lucide-react';
 import { aiAdvisorService } from '../../../services/aiAdvisor';
 import { FormattedMessage } from '../../../components/FormattedMessage';
@@ -14,11 +14,10 @@ import { cn } from '../../../lib/utils';
 const SUGGESTIONS = [
   'How much do my customers owe me?',
   'Who are my top five debtors?',
+  'Record ₦25,000 credit for Olamide for provisions.',
   'How much do I owe my suppliers?',
-  'Which customer debts are overdue?',
 ];
 
-/** Only true if text claims a record was actually created/confirmed. */
 function claimsConfirmation(text) {
   if (!text) return false;
   const lower = text.toLowerCase();
@@ -31,7 +30,6 @@ function claimsConfirmation(text) {
   return /\b(confirmed and recorded|has been recorded|successfully recorded|receivable is now added|transaction was recorded|was recorded|confirmation has been received|will now be recorded|is being recorded|now recorded)\b/i.test(lower);
 }
 
-/** Detects standalone confirmation phrases typed as chat text. */
 function looksLikeConfirmationWord(text) {
   const t = (text || '').trim().replace(/[.!?,]+$/g, '').toLowerCase().replace(/\s+/g, ' ');
   if (!t) return false;
@@ -89,7 +87,6 @@ export function AiChatWidget() {
     if (!message || loading) return;
     setError('');
 
-    // Intercept confirmation phrases
     if (looksLikeConfirmationWord(message)) {
       if (hasPendingDraft()) {
         setMessages((curr) => [
@@ -147,7 +144,6 @@ export function AiChatWidget() {
         response.assistantMessage,
       ]);
 
-      // Hydrate contextJson from the conversation if /messages omitted draft metadata
       const hasDraft = extractDraft(response.assistantMessage);
       if (!hasDraft && mentionsDraft(response.assistantMessage?.content)) {
         try {
@@ -185,10 +181,10 @@ export function AiChatWidget() {
             </span>
             <div className="min-w-0">
               <h2 className="font-display text-lg text-ink leading-tight">
-                Ask about your money
+                Ask or record with AI
               </h2>
               <p className="text-xs text-muted mt-0.5">
-                Answers grounded in your recorded transactions
+                Ask about your money — or tell me to record a credit sale or purchase.
               </p>
             </div>
           </div>
@@ -207,7 +203,22 @@ export function AiChatWidget() {
         >
           {messages.length === 0 ? (
             <div>
-              <p className="text-sm text-muted mb-3">Try asking:</p>
+              {/* Capability explainer */}
+              <div className="mb-4 rounded-md border border-line bg-surface/60 p-3 text-xs text-muted space-y-1.5">
+                <p className="text-ink font-medium text-sm">Two ways to use the advisor</p>
+                <p>
+                  <strong className="text-ink font-medium">Ask a question</strong> —
+                  get grounded answers about who owes you, what you owe, overdue payments, and cash flow.
+                </p>
+                <p>
+                  <strong className="text-ink font-medium">Record a transaction</strong> —
+                  say something like “Record ₦25,000 credit for Olamide for provisions” or
+                  “I collected ₦40,000 worth of goods from Musa on credit.” The advisor will
+                  prepare a draft for you to review and confirm before anything is saved.
+                </p>
+              </div>
+
+              <p className="text-sm text-muted mb-2">Try asking:</p>
               <div className="flex flex-wrap gap-2">
                 {SUGGESTIONS.map((s) => (
                   <button
@@ -221,9 +232,8 @@ export function AiChatWidget() {
                 ))}
               </div>
               <p className="mt-3 text-xs text-muted">
-                Transactions prepared by the advisor need you to click{' '}
-                <strong className="text-ink">Confirm and record</strong> before
-                they are saved.
+                Drafts are never recorded automatically — you'll always get a{' '}
+                <strong className="text-ink font-medium">Confirm and record</strong> button to approve them first.
               </p>
             </div>
           ) : (
@@ -244,7 +254,7 @@ export function AiChatWidget() {
                 <div key={m.id ?? i}>
                   {m.role === 'user' ? (
                     <div className="flex justify-end">
-                      <div className="max-w-[80%] bg-accent text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm whitespace-pre-wrap break-words">
+                      <div className="max-w-[80%] bg-[#0e8f6e] text-white rounded-lg rounded-tr-sm px-4 py-2.5 text-sm whitespace-pre-wrap break-words">
                         {m.content}
                       </div>
                     </div>
@@ -346,8 +356,8 @@ export function AiChatWidget() {
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 conversationId
-                  ? 'Ask a follow-up…'
-                  : 'Ask about your business or record a transaction…'
+                  ? 'Ask a follow-up or record another transaction…'
+                  : 'Ask about your business, or record a credit sale or purchase…'
               }
               className="flex-1 h-11 px-3 rounded-md border border-line bg-paper text-ink placeholder:text-muted/70 focus-visible:outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
               aria-label="Message the AI advisor"
@@ -357,7 +367,7 @@ export function AiChatWidget() {
             <button
               type="submit"
               disabled={!input.trim() || loading}
-              className="h-11 w-11 rounded-md bg-accent text-white hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center transition-colors shrink-0"
+              className="h-11 w-11 rounded-md bg-[#0e8f6e] text-white hover:bg-[#0a7a5e] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center transition-colors shrink-0"
               aria-label="Send message"
             >
               {loading
