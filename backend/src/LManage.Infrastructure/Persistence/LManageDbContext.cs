@@ -4,6 +4,7 @@ using LManage.Infrastructure.Auth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using LManage.Domain.Entities;
 
 namespace LManage.Infrastructure.Persistence;
 
@@ -57,6 +58,9 @@ public sealed class LManageDbContext(
 
     public DbSet<AiTransactionDraftItem> AiTransactionDraftItems
         => Set<AiTransactionDraftItem>();
+
+    public DbSet<DailyDigestDelivery> DailyDigestDeliveries
+    => Set<DailyDigestDelivery>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

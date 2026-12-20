@@ -11,6 +11,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using LManage.Application.Features.AiAdvisor.Tools;
 using LManage.Application.Features.AiAdvisor.Drafts;
+using LManage.API.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,6 +66,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<AiAdvisorToolExecutor>();
 builder.Services.AddScoped<IAiTransactionDraftService, AiTransactionDraftService>();
+builder.Services.AddHostedService<DailyFinancialDigestService>();
 
 // JWT configuration.
 var jwt = builder.Configuration
